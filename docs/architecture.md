@@ -103,6 +103,10 @@ On HTTP, parse, network or schema failure, it renders the bundled model and expo
 retry button. Retry uses the same `no-store` request and replaces the metadata and translations on success.
 The storefront stays mounted while retry is pending.
 
+The storefront composes catalog filtering, quote refresh and owned receipt lookup through dedicated hooks.
+The merchant panel owns draft editing and mutations, with rendering of the offer list and draft validation in
+their own modules. The API adapter shares offer response schemas with its typed merchant contracts.
+
 ## 4. Screens, navigation, and lifecycle
 
 UI entry and interaction owners:

@@ -9,7 +9,8 @@ import {
   type Product,
   type SyntheticSession,
 } from "@/lib/commerce-api";
-import { formatMoney } from "@/lib/commerce-utils";
+import { validateOfferDraft } from "@/lib/offer-draft";
+import { MerchantOffersList } from "@/components/MerchantOffersList";
 import { useContent } from "@/lib/content-context";
 import { errorMessage as resolveErrorMessage } from "@/lib/content-schema";
 
@@ -132,58 +133,6 @@ export function MerchantOffersPanel({
     setStaleVersion(false);
   }
 
-  function validateForm(): {
-    sku: string;
-    title: string;
-    currency: string;
-    unitPriceMinor: number;
-    effectiveFrom: string;
-    effectiveTo: string | null;
-  } | null {
-    const cleanSku = sku.trim();
-    const cleanTitle = title.trim();
-    const cleanFrom = effectiveFrom.trim();
-    const cleanTo = effectiveTo.trim();
-    const cleanCurrency = currency.trim().toUpperCase();
-    if (!cleanSku || !cleanTitle || !cleanFrom) {
-      setFormError(t("offers.validation.requiredFields"));
-      return null;
-    }
-    if (!/^[A-Z]{3}$/.test(cleanCurrency)) {
-      setFormError(t("offers.validation.currency"));
-      return null;
-    }
-    const parsedPrice = Number(unitPriceMinor);
-    if (!Number.isInteger(parsedPrice) || parsedPrice < 0) {
-      setFormError(t("offers.validation.priceMinor"));
-      return null;
-    }
-    const fromTime = Date.parse(cleanFrom);
-    if (Number.isNaN(fromTime)) {
-      setFormError(t("offers.validation.invalidDates"));
-      return null;
-    }
-    if (cleanTo) {
-      const toTime = Date.parse(cleanTo);
-      if (Number.isNaN(toTime)) {
-        setFormError(t("offers.validation.invalidDates"));
-        return null;
-      }
-      if (toTime <= fromTime) {
-        setFormError(t("offers.validation.intervalOrder"));
-        return null;
-      }
-    }
-    return {
-      sku: cleanSku,
-      title: cleanTitle,
-      currency: cleanCurrency,
-      unitPriceMinor: parsedPrice,
-      effectiveFrom: cleanFrom,
-      effectiveTo: cleanTo || null,
-    };
-  }
-
   function handleMutationError(error: unknown) {
     if (error instanceof CommerceApiError && error.status === 401) {
       onSessionExpired();
@@ -212,8 +161,11 @@ export function MerchantOffersPanel({
     setFormError("");
     setConflictText("");
     setStaleVersion(false);
-    const validated = validateForm();
-    if (!validated) return;
+    const validated = validateOfferDraft({ sku, title, currency, unitPriceMinor, effectiveFrom, effectiveTo });
+    if (typeof validated === "string") {
+      setFormError(t(validated));
+      return;
+    }
 
     const targetId = editingOfferId ?? crypto.randomUUID();
     const ifMatch = editingVersion !== null ? `"${editingVersion}"` : null;
@@ -305,75 +257,16 @@ export function MerchantOffersPanel({
       </p>
 
       <div className="merchant-offers-grid">
-        <div className="merchant-offers-list">
-          {loadState === "loading" && <p className="quote-status">{t("offers.loading")}</p>}
-          {loadState === "error" && (
-            <div className="merchant-offers-error" role="alert">
-              <p>{loadError || t("errors.requestFailed")}</p>
-              <button type="button" className="outline-button" onClick={() => void reloadOffers()}>
-                {t("offers.retry")}
-              </button>
-            </div>
-          )}
-          {loadState === "ready" && offers.length === 0 && (
-            <div className="merchant-offers-empty">
-              <h3>{t("offers.emptyTitle")}</h3>
-              <p>{t("offers.emptyDescription")}</p>
-            </div>
-          )}
-          {loadState === "ready" &&
-            offers.map((offer) => (
-              <article className="merchant-offer-card" key={offer.id}>
-                <div className="merchant-offer-top">
-                  <div>
-                    <h3>{offer.title}</h3>
-                    <p className="merchant-offer-meta">
-                      {offer.sku} · {t(`offers.state.${offer.state}`)} ·{" "}
-                      {t("offers.versionLabel", { version: offer.version })}
-                    </p>
-                  </div>
-                  <div className="merchant-offer-actions">
-                    <button type="button" className="outline-button" onClick={() => startEditing(offer)}>
-                      {t("offers.editAction")}
-                    </button>
-                    {offer.state === "DRAFT" && (
-                      <button
-                        type="button"
-                        className="solid-button"
-                        disabled={submitting}
-                        onClick={() => void publishExisting(offer)}
-                      >
-                        {t("offers.publishRowAction")}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <ul className="merchant-offer-prices">
-                  {offer.priceVersions.map((pv) => (
-                    <li key={pv.id}>
-                      <span>
-                        {formatMoney(pv.unitPriceMinor, pv.currency, model.locale)} ({pv.currency}) —{" "}
-                        {t("offers.intervalRange", {
-                          from: pv.effectiveFrom,
-                          to: pv.effectiveTo ?? t("offers.openEnded"),
-                        })}
-                      </span>
-                      {pv.effectiveTo === null && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          disabled={submitting}
-                          onClick={() => void closeOpenInterval(offer, pv.id)}
-                        >
-                          {t("offers.closeIntervalAction")}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-        </div>
+        <MerchantOffersList
+          offers={offers}
+          loadState={loadState}
+          loadError={loadError}
+          submitting={submitting}
+          onReload={reloadOffers}
+          onEdit={startEditing}
+          onPublish={publishExisting}
+          onCloseInterval={closeOpenInterval}
+        />
 
         <form
           className="merchant-offer-form"

@@ -1,4 +1,20 @@
 import { z } from "zod";
+import {
+  businessListSchema,
+  merchantOfferSchema,
+  merchantOfferListSchema,
+  publishedOfferListSchema,
+  type UpsertOfferRequest,
+  type PublishOfferRequest,
+} from "@/lib/offer-contracts";
+export type {
+  Business,
+  PriceVersion,
+  MerchantOffer,
+  PublishedOffer,
+  UpsertOfferRequest,
+  PublishOfferRequest,
+} from "@/lib/offer-contracts";
 
 const productSchema = z.object({
   id: z.string().uuid(),
@@ -14,60 +30,6 @@ const productSchema = z.object({
 });
 
 const productListSchema = z.object({ products: z.array(productSchema) });
-
-const priceVersionSchema = z.object({
-  id: z.string().uuid(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  unitPriceMinor: z.number().int().nonnegative(),
-  effectiveFrom: z.string(),
-  effectiveTo: z.string().nullable(),
-});
-
-const merchantOfferSchema = z.object({
-  id: z.string().uuid(),
-  businessId: z.string().uuid(),
-  productId: z.string().uuid().nullable(),
-  sku: z.string(),
-  title: z.string(),
-  state: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]),
-  version: z.number().int().positive(),
-  priceVersions: z.array(priceVersionSchema),
-});
-
-const merchantOfferListSchema = z.object({
-  offers: z.array(merchantOfferSchema),
-});
-
-const publishedOfferSchema = z.object({
-  id: z.string().uuid(),
-  businessId: z.string().uuid(),
-  productId: z.string().uuid().nullable(),
-  sku: z.string(),
-  title: z.string(),
-  state: z.literal("PUBLISHED"),
-  version: z.number().int().positive(),
-  priceVersionId: z.string().uuid(),
-  currency: z.string().regex(/^[A-Z]{3}$/),
-  unitPriceMinor: z.number().int().nonnegative(),
-  effectiveFrom: z.string(),
-  effectiveTo: z.string().nullable(),
-  stockQuantity: z.number().int().nonnegative().nullable(),
-});
-
-const publishedOfferListSchema = z.object({
-  offers: z.array(publishedOfferSchema),
-});
-
-const businessSchema = z.object({
-  id: z.string().uuid(),
-  slug: z.string(),
-  name: z.string(),
-  stockAuthority: z.enum(["LOCAL", "EXTERNAL"]),
-});
-
-const businessListSchema = z.object({
-  businesses: z.array(businessSchema),
-});
 
 const quoteLineSchema = z.object({
   productId: z.string().uuid(),
@@ -181,10 +143,6 @@ export const cartItemRequestSchema = z.object({
 });
 
 export type Product = z.infer<typeof productSchema>;
-export type Business = z.infer<typeof businessSchema>;
-export type PriceVersion = z.infer<typeof priceVersionSchema>;
-export type MerchantOffer = z.infer<typeof merchantOfferSchema>;
-export type PublishedOffer = z.infer<typeof publishedOfferSchema>;
 export type CartItemRequest = z.infer<typeof cartItemRequestSchema>;
 export type OrderQuote = z.infer<typeof quoteSchema>;
 export type QuoteChangedLine = z.infer<typeof quoteChangedLineSchema>;
@@ -198,22 +156,6 @@ export type OrderRequest = {
   items: CartItemRequest[];
   promoCode?: string;
 };
-export type UpsertOfferRequest = {
-  sku: string;
-  title: string;
-  productId?: string | null;
-  currency: string;
-  unitPriceMinor: number;
-  effectiveFrom: string;
-  effectiveTo?: string | null;
-};
-export type PublishOfferRequest = {
-  currency?: string;
-  unitPriceMinor?: number;
-  effectiveFrom?: string;
-  effectiveTo?: string | null;
-};
-
 export class CommerceApiError extends Error {
   readonly status: number;
   readonly code: string;
