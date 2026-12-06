@@ -15,8 +15,64 @@ const productSchema = z.object({
 
 const productListSchema = z.object({ products: z.array(productSchema) });
 
+const priceVersionSchema = z.object({
+  id: z.string().uuid(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  unitPriceMinor: z.number().int().nonnegative(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable(),
+});
+
+const merchantOfferSchema = z.object({
+  id: z.string().uuid(),
+  businessId: z.string().uuid(),
+  productId: z.string().uuid().nullable(),
+  sku: z.string(),
+  title: z.string(),
+  state: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]),
+  version: z.number().int().positive(),
+  priceVersions: z.array(priceVersionSchema),
+});
+
+const merchantOfferListSchema = z.object({
+  offers: z.array(merchantOfferSchema),
+});
+
+const publishedOfferSchema = z.object({
+  id: z.string().uuid(),
+  businessId: z.string().uuid(),
+  productId: z.string().uuid().nullable(),
+  sku: z.string(),
+  title: z.string(),
+  state: z.literal("PUBLISHED"),
+  version: z.number().int().positive(),
+  priceVersionId: z.string().uuid(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  unitPriceMinor: z.number().int().nonnegative(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable(),
+  stockQuantity: z.number().int().nonnegative().nullable(),
+});
+
+const publishedOfferListSchema = z.object({
+  offers: z.array(publishedOfferSchema),
+});
+
+const businessSchema = z.object({
+  id: z.string().uuid(),
+  slug: z.string(),
+  name: z.string(),
+  stockAuthority: z.enum(["LOCAL", "EXTERNAL"]),
+});
+
+const businessListSchema = z.object({
+  businesses: z.array(businessSchema),
+});
+
 const quoteLineSchema = z.object({
   productId: z.string().uuid(),
+  offerId: z.string().uuid().nullable().optional(),
+  priceVersionId: z.string().uuid().nullable().optional(),
   slug: z.string(),
   name: z.string(),
   imageUrl: z.string(),
@@ -29,6 +85,9 @@ const quoteLineSchema = z.object({
 });
 
 const quoteSchema = z.object({
+  quoteId: z.string().uuid().nullable().optional(),
+  businessId: z.string().uuid().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
   lines: z.array(quoteLineSchema),
   subtotalMinor: z.number().int().nonnegative(),
   discountMinor: z.number().int().nonnegative(),
@@ -37,7 +96,7 @@ const quoteSchema = z.object({
   totalMinor: z.number().int().nonnegative(),
   taxBasisPoints: z.number().int().min(0).max(10_000),
   promoCode: z.string().nullable(),
-  currency: z.literal("USD"),
+  currency: z.string().regex(/^[A-Z]{3}$/),
 });
 
 const orderLineSchema = z.object({
@@ -53,7 +112,9 @@ const orderLineSchema = z.object({
 
 const orderReceiptSchema = z.object({
   orderId: z.string().uuid(),
+  quoteId: z.string().uuid().nullable().optional(),
   status: z.string(),
+  pendingReason: z.string().nullable().optional(),
   subtotalMinor: z.number().int().nonnegative(),
   discountMinor: z.number().int().nonnegative(),
   shippingMinor: z.number().int().nonnegative(),
@@ -61,7 +122,7 @@ const orderReceiptSchema = z.object({
   totalMinor: z.number().int().nonnegative(),
   taxBasisPoints: z.number().int().min(0).max(10_000),
   promoCode: z.string().nullable(),
-  currency: z.literal("USD"),
+  currency: z.string().regex(/^[A-Z]{3}$/),
   items: z.array(orderLineSchema),
   createdAt: z.string(),
 });
@@ -79,6 +140,7 @@ const syntheticSessionSchema = z.object({
   session: z.object({
     id: z.string().uuid(),
     role: z.string().regex(/^[A-Z][A-Z_]{0,31}$/),
+    businessId: z.string().uuid().nullable().optional(),
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     expiresAt: z.string().datetime(),
   }),
@@ -88,6 +150,7 @@ const currentSyntheticSessionSchema = z.object({
   session: z.object({
     id: z.string().uuid(),
     role: z.string().regex(/^[A-Z][A-Z_]{0,31}$/),
+    businessId: z.string().uuid().nullable().optional(),
     expiresAt: z.string().datetime(),
   }),
 });
@@ -96,6 +159,7 @@ const apiErrorSchema = z.object({
   code: z.string(),
   message: z.string(),
   requestId: z.string().nullable().optional(),
+  details: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const cartItemRequestSchema = z.object({
@@ -104,25 +168,48 @@ export const cartItemRequestSchema = z.object({
 });
 
 export type Product = z.infer<typeof productSchema>;
+export type Business = z.infer<typeof businessSchema>;
+export type PriceVersion = z.infer<typeof priceVersionSchema>;
+export type MerchantOffer = z.infer<typeof merchantOfferSchema>;
+export type PublishedOffer = z.infer<typeof publishedOfferSchema>;
 export type CartItemRequest = z.infer<typeof cartItemRequestSchema>;
 export type OrderQuote = z.infer<typeof quoteSchema>;
 export type OrderReceipt = z.infer<typeof orderReceiptSchema>;
 export type SyntheticSession = z.infer<typeof syntheticSessionSchema>["session"];
 export type CurrentSyntheticSession = z.infer<typeof currentSyntheticSessionSchema>["session"];
 export type OrderRequest = {
+  businessId?: string | null;
+  quoteId?: string | null;
   items: CartItemRequest[];
   promoCode?: string;
+};
+export type UpsertOfferRequest = {
+  sku: string;
+  title: string;
+  productId?: string | null;
+  currency: string;
+  unitPriceMinor: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+};
+export type PublishOfferRequest = {
+  currency?: string;
+  unitPriceMinor?: number;
+  effectiveFrom?: string;
+  effectiveTo?: string | null;
 };
 
 export class CommerceApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details: Record<string, unknown> | null;
 
-  constructor(message: string, status: number, code: string) {
+  constructor(message: string, status: number, code: string, details: Record<string, unknown> | null = null) {
     super(message);
     this.name = "CommerceApiError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -142,11 +229,12 @@ async function request<T extends z.ZodType>(path: string, schema: T, init: Reque
 
   if (!response.ok) {
     const parsedError = apiErrorSchema.safeParse(payload);
-    const details = parsedError.success ? parsedError.data : null;
+    const errorData = parsedError.success ? parsedError.data : null;
     throw new CommerceApiError(
-      details?.message ?? "The request could not be completed",
+      errorData?.message ?? "The request could not be completed",
       response.status,
-      details?.code ?? "REQUEST_FAILED",
+      errorData?.code ?? "REQUEST_FAILED",
+      errorData?.details ?? null,
     );
   }
 
@@ -160,6 +248,73 @@ async function request<T extends z.ZodType>(path: string, schema: T, init: Reque
 
 export const commerceApi = {
   products: (signal?: AbortSignal) => request("/api/v1/products", productListSchema, { signal }),
+  businesses: (signal?: AbortSignal) => request("/api/v2/businesses", businessListSchema, { signal }),
+  publishedOffers: (businessId?: string, signal?: AbortSignal) => {
+    const query = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
+    return request(`/api/v2/offers${query}`, publishedOfferListSchema, { cache: "no-store", signal });
+  },
+  merchantOffers: (token: string, signal?: AbortSignal) =>
+    request("/api/v2/merchant/offers", merchantOfferListSchema, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal,
+    }),
+  upsertOffer: (
+    offerId: string,
+    ifMatch: string | null,
+    token: string,
+    body: UpsertOfferRequest,
+    signal?: AbortSignal,
+  ) =>
+    request(`/api/v2/offers/${encodeURIComponent(offerId)}`, merchantOfferSchema, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(ifMatch ? { "If-Match": ifMatch } : {}),
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal,
+    }),
+  publishOffer: (
+    offerId: string,
+    ifMatch: string | null,
+    token: string,
+    body?: PublishOfferRequest,
+    signal?: AbortSignal,
+  ) =>
+    request(`/api/v2/offers/${encodeURIComponent(offerId)}/publish`, merchantOfferSchema, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(ifMatch ? { "If-Match": ifMatch } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: "no-store",
+      signal,
+    }),
+  closePriceVersion: (
+    offerId: string,
+    priceVersionId: string,
+    ifMatch: string | null,
+    token: string,
+    effectiveTo: string,
+    signal?: AbortSignal,
+  ) =>
+    request(
+      `/api/v2/offers/${encodeURIComponent(offerId)}/price-versions/${encodeURIComponent(priceVersionId)}/close`,
+      merchantOfferSchema,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(ifMatch ? { "If-Match": ifMatch } : {}),
+        },
+        body: JSON.stringify({ effectiveTo }),
+        cache: "no-store",
+        signal,
+      },
+    ),
   syntheticRoles: (signal?: AbortSignal) =>
     request("/api/v1/sessions/roles", roleListSchema, { cache: "no-store", signal }),
   createSyntheticSession: async (role: string, signal?: AbortSignal) => {
@@ -186,9 +341,10 @@ export const commerceApi = {
       cache: "no-store",
       signal,
     }),
-  quote: (body: OrderRequest, signal?: AbortSignal) =>
+  quote: (body: OrderRequest, signal?: AbortSignal, sessionToken?: string | null) =>
     request("/api/v1/orders/quote", z.object({ quote: quoteSchema }), {
       method: "POST",
+      headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
       body: JSON.stringify(body),
       signal,
     }),
@@ -242,5 +398,6 @@ async function requestVoid(path: string, init: RequestInit = {}): Promise<void> 
     parsedError.success ? parsedError.data.message : "The request could not be completed",
     response.status,
     parsedError.success ? parsedError.data.code : "REQUEST_FAILED",
+    parsedError.success ? (parsedError.data.details ?? null) : null,
   );
 }

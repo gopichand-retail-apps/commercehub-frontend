@@ -90,6 +90,9 @@
   .demo-policy > a {
     grid-column: 2;
   }
+  .merchant-offers-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 560px) {
@@ -341,6 +344,12 @@
   }
   .privacy-content h1 {
     font-size: 42px;
+  }
+  .merchant-offers-panel {
+    padding: 20px 16px;
+  }
+  .merchant-field-row {
+    grid-template-columns: 1fr;
   }
 }
 

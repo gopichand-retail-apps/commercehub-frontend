@@ -344,6 +344,31 @@ describe("CommerceStore workflow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(translate("errors.SESSION_INVALID"));
   });
 
+  test("renders MerchantOffersPanel only for MERCHANT sessions", async () => {
+    configureStoreApi();
+    const merchantSpy = jest.spyOn(commerceApi, "merchantOffers").mockResolvedValue({ offers: [] });
+    const { rerender } = renderWithContent(<CommerceStore />);
+    await waitForStore();
+    expect(screen.queryByRole("heading", { name: translate("offers.title") })).not.toBeInTheDocument();
+    expect(merchantSpy).not.toHaveBeenCalled();
+
+    mockUseSyntheticIdentity.mockReturnValue({
+      error: null,
+      expireSession: jest.fn(),
+      isMock: true,
+      mode: "mock",
+      revocationWarning: false,
+      roleCodes: ["CUSTOMER", "MERCHANT", "SUPPORT"],
+      selectedRoleCode: "MERCHANT",
+      selectRole: jest.fn(),
+      session: syntheticSession("MERCHANT"),
+      status: "ready",
+    });
+    rerender(<CommerceStore />);
+    await screen.findByRole("heading", { name: translate("offers.title") });
+    expect(merchantSpy).toHaveBeenCalledTimes(1);
+  });
+
   test("does not request a quote for a malformed stored product identifier", async () => {
     const api = configureStoreApi();
     const malformedProduct = { ...products[0], id: "not-a-uuid" };

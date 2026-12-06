@@ -1,10 +1,11 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { CartPanel, type CartLine } from "@/components/CartPanel";
 import { CatalogSection, type CatalogState } from "@/components/CatalogSection";
 import { CheckoutDialog, ProductDialog, ReceiptDialog } from "@/components/CommerceDialogs";
+import { MerchantOffersPanel } from "@/components/MerchantOffersPanel";
 import { SyntheticIdentityPanel } from "@/components/SyntheticIdentityPanel";
 import {
   DemoPolicy,
@@ -87,22 +88,28 @@ export function CommerceStore() {
   const hasLatestOrder = Boolean(currentReceipt && currentOrderAccess?.sessionToken);
   const identityError = identity.error ? resolveErrorMessage(model, t, identity.error) : "";
 
+  const loadProducts = useCallback(
+    (signal?: AbortSignal) => {
+      commerceApi
+        .products(signal)
+        .then(({ products: loadedProducts }) => {
+          setProducts(loadedProducts);
+          setCatalogState("ready");
+        })
+        .catch((error: unknown) => {
+          if (signal?.aborted) return;
+          setCatalogError(resolveErrorMessage(model, t, error));
+          setCatalogState("error");
+        });
+    },
+    [model, t],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
-    commerceApi
-      .products(controller.signal)
-      .then(({ products: loadedProducts }) => {
-        setProducts(loadedProducts);
-        setCatalogState("ready");
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setCatalogError(resolveErrorMessage(model, t, error));
-        setCatalogState("error");
-      });
-
+    loadProducts(controller.signal);
     return () => controller.abort();
-  }, [model, t]);
+  }, [loadProducts]);
 
   const cartLines: CartLine[] = Object.entries(cart).flatMap(([productId, quantity]) => {
     const product = products.find((candidate) => candidate.id === productId);
@@ -304,6 +311,14 @@ export function CommerceStore() {
         revocationWarning={identity.revocationWarning}
         onSelectRole={changeIdentityRole}
       />
+      {identity.status === "ready" && identity.selectedRoleCode === "MERCHANT" && identity.session && (
+        <MerchantOffersPanel
+          session={identity.session}
+          products={products}
+          onSessionExpired={handleSessionExpired}
+          onCatalogUpdated={() => loadProducts()}
+        />
+      )}
       <SiteHeader
         itemCount={itemCount}
         hasLatestOrder={hasLatestOrder}
