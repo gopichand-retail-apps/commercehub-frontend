@@ -214,6 +214,7 @@ describe("CommerceStore workflow", () => {
       expect(api.quoteOrder).toHaveBeenLastCalledWith(
         { items: [{ productId: products[0].id, quantity: 1 }], promoCode: "HELLO10" },
         expect.any(AbortSignal),
+        syntheticSession().token,
       ),
     );
 
@@ -222,6 +223,7 @@ describe("CommerceStore workflow", () => {
     expect(api.quoteOrder).toHaveBeenLastCalledWith(
       { items: [{ productId: products[0].id, quantity: 1 }] },
       expect.any(AbortSignal),
+      syntheticSession().token,
     );
   });
 
@@ -239,6 +241,7 @@ describe("CommerceStore workflow", () => {
       expect(api.quoteOrder).toHaveBeenLastCalledWith(
         { items: [{ productId: products[0].id, quantity: 1 }], promoCode: "HELLO10" },
         expect.any(AbortSignal),
+        syntheticSession().token,
       ),
     );
 
@@ -280,6 +283,7 @@ describe("CommerceStore workflow", () => {
       expect(api.quoteOrder).toHaveBeenLastCalledWith(
         { items: [{ productId: products[0].id, quantity: 2 }] },
         expect.any(AbortSignal),
+        syntheticSession().token,
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: new RegExp(translate("cart.checkout")) }));

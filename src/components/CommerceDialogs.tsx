@@ -1,9 +1,10 @@
 "use client";
 
 import Image from "next/image";
+import { useEffect, useRef, type RefObject } from "react";
 import { ArrowRight, Check, CircleCheck, ShieldCheck, ShoppingBag, X } from "lucide-react";
 import { StoreDialog } from "@/components/StoreDialog";
-import type { OrderQuote, OrderReceipt, Product } from "@/lib/commerce-api";
+import type { OrderQuote, OrderReceipt, Product, QuoteChangedDetails, QuoteChangedLine } from "@/lib/commerce-api";
 import { useContent } from "@/lib/content-context";
 import { dataString, dataStringAt, dataStringFrom } from "@/lib/content-schema";
 import { formatMoney } from "@/lib/commerce-utils";
@@ -17,10 +18,15 @@ interface ProductDialogProps {
 interface CheckoutDialogProps {
   open: boolean;
   quote: OrderQuote | null;
+  quoteReview?: QuoteChangedDetails | null;
   error: string;
+  canRefreshPrices?: boolean;
+  quoteRefreshing?: boolean;
   pending: boolean;
   onClose: () => void;
   onPlaceOrder: () => void;
+  onAcceptUpdatedPrice?: () => void;
+  onRefreshPrices?: () => void;
 }
 
 interface ReceiptDialogProps {
@@ -80,8 +86,29 @@ export function ProductDialog({ product, onClose, onAdd }: ProductDialogProps) {
   );
 }
 
-export function CheckoutDialog({ open, quote, error, pending, onClose, onPlaceOrder }: CheckoutDialogProps) {
+export function CheckoutDialog({
+  open,
+  quote,
+  quoteReview = null,
+  error,
+  canRefreshPrices = false,
+  quoteRefreshing = false,
+  pending,
+  onClose,
+  onPlaceOrder,
+  onAcceptUpdatedPrice,
+  onRefreshPrices,
+}: CheckoutDialogProps) {
   const { t } = useContent();
+  const changedLineRef = useRef<HTMLDivElement>(null);
+  const displayQuote = quoteReview ? quoteReview.refreshedQuote : quote;
+
+  useEffect(() => {
+    if (open && quoteReview) {
+      changedLineRef.current?.focus();
+    }
+  }, [open, quoteReview]);
+
   return (
     <StoreDialog open={open} labelledBy="checkout-title" className="checkout-dialog" onClose={onClose}>
       <div className="dialog-content">
@@ -91,7 +118,21 @@ export function CheckoutDialog({ open, quote, error, pending, onClose, onPlaceOr
         <p className="eyebrow">{t("checkout.eyebrow")}</p>
         <h2 id="checkout-title">{t("checkout.title")}</h2>
         <p className="dialog-lede">{t("checkout.description")}</p>
-        {quote && <CheckoutSummary quote={quote} />}
+        {quoteReview && (
+          <div className="quote-change-banner">
+            <h3>{t("checkout.reviewUpdatedPrice")}</h3>
+            <p role="status" aria-live="polite">
+              {t("checkout.priceChangedAnnouncement")}
+            </p>
+          </div>
+        )}
+        {displayQuote && (
+          <CheckoutSummary
+            quote={displayQuote}
+            changedLines={quoteReview ? quoteReview.changedLines : []}
+            changedLineRef={changedLineRef}
+          />
+        )}
         <div className="simulated-payment" aria-label={t("checkout.paymentMethod")}>
           <span className="simulation-check">
             <Check size={14} aria-hidden="true" />
@@ -107,15 +148,27 @@ export function CheckoutDialog({ open, quote, error, pending, onClose, onPlaceOr
             {error}
           </p>
         )}
-        <button
-          type="button"
-          className="solid-button place-order-button"
-          onClick={onPlaceOrder}
-          disabled={!quote || pending}
-        >
-          {pending ? t("checkout.pending") : t("checkout.placeOrder")}
-          {!pending && <ArrowRight size={17} aria-hidden="true" />}
-        </button>
+        {canRefreshPrices && !quoteReview && (
+          <button type="button" className="refresh-prices-button" onClick={onRefreshPrices} disabled={quoteRefreshing}>
+            {t("checkout.refreshPrices")}
+          </button>
+        )}
+        {quoteReview ? (
+          <button type="button" className="solid-button place-order-button" onClick={onAcceptUpdatedPrice}>
+            {t("checkout.acceptUpdatedPrice")}
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="solid-button place-order-button"
+            onClick={onPlaceOrder}
+            disabled={!quote || pending}
+          >
+            {pending ? t("checkout.pending") : t("checkout.placeOrder")}
+            {!pending && <ArrowRight size={17} aria-hidden="true" />}
+          </button>
+        )}
         <p className="small-demo-copy">
           <ShieldCheck size={14} aria-hidden="true" /> {t("checkout.safety")}
         </p>
@@ -124,18 +177,47 @@ export function CheckoutDialog({ open, quote, error, pending, onClose, onPlaceOr
   );
 }
 
-function CheckoutSummary({ quote }: { quote: OrderQuote }) {
+function CheckoutSummary({
+  quote,
+  changedLines,
+  changedLineRef,
+}: {
+  quote: OrderQuote;
+  changedLines: QuoteChangedLine[];
+  changedLineRef: RefObject<HTMLDivElement | null>;
+}) {
   const { model, t } = useContent();
+  const changedByProductId = new Map(changedLines.map((line) => [line.productId, line]));
+  const firstChangedId = changedLines[0]?.productId ?? null;
+
   return (
     <div className="checkout-summary">
-      {quote.lines.map((line) => (
-        <div className="checkout-summary-item" key={line.productId}>
-          <span>
-            {line.quantity} × {dataStringAt(model, "products", line.slug, "name")}
-          </span>
-          <strong>{formatMoney(line.totalMinor, quote.currency, model.locale)}</strong>
-        </div>
-      ))}
+      {quote.lines.map((line) => {
+        const change = changedByProductId.get(line.productId);
+        const isFirstChanged = change !== undefined && line.productId === firstChangedId;
+        return (
+          <div
+            className="checkout-summary-item"
+            key={line.productId}
+            data-changed={change ? "true" : undefined}
+            tabIndex={isFirstChanged ? -1 : undefined}
+            ref={isFirstChanged ? changedLineRef : undefined}
+          >
+            <span>
+              {line.quantity} × {dataStringAt(model, "products", line.slug, "name")}
+              {change && (
+                <del className="price-was">
+                  {" "}
+                  {t("checkout.priceUpdatedFrom", {
+                    previous: formatMoney(change.previousUnitPriceMinor, quote.currency, model.locale),
+                  })}
+                </del>
+              )}
+            </span>
+            <strong>{formatMoney(line.totalMinor, quote.currency, model.locale)}</strong>
+          </div>
+        );
+      })}
       <div>
         <span>{t("checkout.receiptSubtotal")}</span>
         <strong>{formatMoney(quote.subtotalMinor, quote.currency, model.locale)}</strong>

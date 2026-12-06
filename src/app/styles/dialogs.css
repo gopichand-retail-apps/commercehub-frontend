@@ -224,6 +224,55 @@
   justify-content: space-between;
 }
 
+.quote-change-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #d59d52;
+  background: #fdf6ea;
+  color: var(--ink);
+}
+
+.quote-change-banner h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.quote-change-banner p {
+  margin: 0;
+  font-size: 11px;
+  color: #5b4520;
+}
+
+.checkout-summary-item[data-changed="true"] {
+  padding: 6px 8px;
+  margin: 0 -8px;
+  background: #fdf6ea;
+  outline: 2px solid #b87b22;
+}
+
+.price-was {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.refresh-prices-button {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--forest);
+  background: var(--white);
+  color: var(--forest);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.refresh-prices-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .receipt-dialog {
   width: min(500px, calc(100vw - 28px));
 }

@@ -21,11 +21,13 @@ import {
   CommerceApiError,
   cartItemRequestSchema,
   commerceApi,
+  quoteChangedDetailsSchema,
   type CartItemRequest,
   type OrderReceipt,
   type OrderRequest,
   type OrderQuote,
   type Product,
+  type QuoteChangedDetails,
 } from "@/lib/commerce-api";
 import {
   getEmptyCartSnapshot,
@@ -48,9 +50,20 @@ type CheckoutAttempt = {
   fingerprint: string;
   idempotencyKey: string;
 };
+type QuoteReviewState = {
+  fingerprint: string;
+  details: QuoteChangedDetails;
+};
 type OrderAccess = { sessionToken: string };
 type QuoteResult =
   { fingerprint: string; state: "ready"; quote: OrderQuote } | { fingerprint: string; state: "error"; message: string };
+
+const REFRESHABLE_QUOTE_ERROR_CODES = new Set([
+  "QUOTE_EXPIRED",
+  "QUOTE_ALREADY_USED",
+  "QUOTE_NOT_FOUND",
+  "QUOTE_MISMATCH",
+]);
 
 export function CommerceStore() {
   const { model, t } = useContent();
@@ -68,7 +81,10 @@ export function CommerceStore() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutPending, setCheckoutPending] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutErrorCode, setCheckoutErrorCode] = useState("");
   const [checkoutAttempt, setCheckoutAttempt] = useState<CheckoutAttempt | null>(null);
+  const [quoteReview, setQuoteReview] = useState<QuoteReviewState | null>(null);
+  const [quoteNonce, setQuoteNonce] = useState(0);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [latestOrderAccess, setLatestOrderAccess] = useState<OrderAccess | null>(null);
@@ -119,12 +135,15 @@ export function CommerceStore() {
     productId: product.id,
     quantity,
   }));
+  const sessionToken = identity.session?.token ?? null;
   const cartRequestJson = JSON.stringify(cartRequestItems);
-  const cartFingerprint = `${cartRequestJson}|${promoCode ?? ""}`;
-  const activeQuoteResult = quoteResult?.fingerprint === cartFingerprint ? quoteResult : null;
+  const quoteFetchKey = `${cartRequestJson}|${promoCode ?? ""}|${sessionToken ?? ""}|${quoteNonce}`;
+  const activeQuoteResult = quoteResult?.fingerprint === quoteFetchKey ? quoteResult : null;
   const quoteState: QuoteState = cartRequestItems.length === 0 ? "idle" : (activeQuoteResult?.state ?? "loading");
   const quote = activeQuoteResult?.state === "ready" ? activeQuoteResult.quote : null;
   const quoteError = activeQuoteResult?.state === "error" ? activeQuoteResult.message : "";
+  const checkoutFingerprint = `${quoteFetchKey}|${quote?.quoteId ?? ""}`;
+  const activeQuoteReview = quoteReview?.fingerprint === checkoutFingerprint ? quoteReview.details : null;
   const categoryIds = dataStringArray(model, "categoryOrder");
   const categoryOptions = [
     { id: "ALL", label: t("catalog.allGoods") },
@@ -164,21 +183,23 @@ export function CommerceStore() {
       ...(promoCode ? { promoCode } : {}),
     };
     commerceApi
-      .quote(requestBody, controller.signal)
+      .quote(requestBody, controller.signal, sessionToken)
       .then(({ quote: serverQuote }) => {
         if (controller.signal.aborted) return;
-        setQuoteResult({ fingerprint: cartFingerprint, state: "ready", quote: serverQuote });
+        setQuoteResult({ fingerprint: quoteFetchKey, state: "ready", quote: serverQuote });
+        setCheckoutError("");
+        setCheckoutErrorCode("");
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
         setQuoteResult({
-          fingerprint: cartFingerprint,
+          fingerprint: quoteFetchKey,
           state: "error",
           message: resolveErrorMessage(model, t, error),
         });
       });
     return () => controller.abort();
-  }, [cartFingerprint, cartRequestJson, model, promoCode, t]);
+  }, [cartRequestJson, model, promoCode, quoteFetchKey, sessionToken, t]);
 
   function addToCart(product: Product) {
     if (product.stockQuantity < 1) return;
@@ -186,6 +207,12 @@ export function CommerceStore() {
       ...cart,
       [product.id]: Math.min((cart[product.id] ?? 0) + 1, product.stockQuantity),
     });
+  }
+
+  function clearCheckoutFeedback() {
+    setCheckoutError("");
+    setCheckoutErrorCode("");
+    setQuoteReview(null);
   }
 
   function changeQuantity(productId: string, quantity: number) {
@@ -197,7 +224,7 @@ export function CommerceStore() {
       nextCart[productId] = Math.min(quantity, product.stockQuantity);
     }
     writeSavedCart(nextCart);
-    setCheckoutError("");
+    clearCheckoutFeedback();
   }
 
   function applyPromo() {
@@ -205,13 +232,13 @@ export function CommerceStore() {
     if (!normalized) return;
     setPromoDraft(normalized);
     setPromoCode(normalized);
-    setCheckoutError("");
+    clearCheckoutFeedback();
   }
 
   function clearPromo() {
     setPromoCode(null);
     setPromoDraft("");
-    setCheckoutError("");
+    clearCheckoutFeedback();
   }
 
   function handleSessionExpired() {
@@ -222,32 +249,46 @@ export function CommerceStore() {
     setReceiptError("");
   }
 
+  function acceptUpdatedPrice() {
+    if (!activeQuoteReview) return;
+    setQuoteResult({ fingerprint: quoteFetchKey, state: "ready", quote: activeQuoteReview.refreshedQuote });
+    setCheckoutAttempt(null);
+    clearCheckoutFeedback();
+  }
+
+  function refreshPrices() {
+    setCheckoutAttempt(null);
+    clearCheckoutFeedback();
+    setQuoteNonce((current) => current + 1);
+  }
+
   async function placeOrder() {
     if (!canCheckout || !quote || quoteState !== "ready" || cartRequestItems.length === 0) return;
     const attempt =
-      checkoutAttempt?.fingerprint === cartFingerprint
+      checkoutAttempt?.fingerprint === checkoutFingerprint
         ? checkoutAttempt
         : {
-            fingerprint: cartFingerprint,
+            fingerprint: checkoutFingerprint,
             idempotencyKey: crypto.randomUUID(),
           };
     setCheckoutAttempt(attempt);
     setCheckoutPending(true);
-    setCheckoutError("");
+    clearCheckoutFeedback();
 
     const requestBody: OrderRequest = {
       items: cartRequestItems,
       ...(promoCode ? { promoCode } : {}),
+      ...(quote.quoteId ? { quoteId: quote.quoteId } : {}),
     };
 
     try {
-      const sessionToken = identity.session?.token ?? null;
-      if (!sessionToken) {
+      const currentToken = identity.session?.token ?? null;
+      if (!currentToken) {
         throw new Error("SYNTHETIC_SESSION_REQUIRED");
       }
-      const result = await commerceApi.createOrder(requestBody, attempt.idempotencyKey, null, sessionToken);
+      const result = await commerceApi.createOrder(requestBody, attempt.idempotencyKey, null, currentToken);
       setReceipt(result.order);
-      setLatestOrderAccess({ sessionToken });
+      setLatestOrderAccess({ sessionToken: currentToken });
       writeSavedCart({});
       setPromoCode(null);
       setPromoDraft("");
@@ -259,8 +300,23 @@ export function CommerceStore() {
       if (isSessionExpired(error)) {
         handleSessionExpired();
         setCheckoutOpen(false);
-        setCheckoutError("");
+        clearCheckoutFeedback();
+      } else if (error instanceof CommerceApiError && error.code === "QUOTE_CHANGED") {
+        const parsedDetails = quoteChangedDetailsSchema.safeParse(error.details);
+        if (parsedDetails.success) {
+          setQuoteReview({ fingerprint: checkoutFingerprint, details: parsedDetails.data });
+        } else {
+          setCheckoutAttempt(null);
+          setCheckoutErrorCode(error.code);
+          setCheckoutError(resolveErrorMessage(model, t, error));
+        }
       } else {
+        if (error instanceof CommerceApiError) {
+          setCheckoutErrorCode(error.code);
+          if (REFRESHABLE_QUOTE_ERROR_CODES.has(error.code)) {
+            setCheckoutAttempt(null);
+          }
+        }
         setCheckoutError(resolveErrorMessage(model, t, error));
       }
     } finally {
@@ -368,7 +424,7 @@ export function CommerceStore() {
         onApplyPromo={applyPromo}
         onClearPromo={clearPromo}
         onCheckout={() => {
-          setCheckoutError("");
+          clearCheckoutFeedback();
           setMobileCartOpen(false);
           setCheckoutOpen(true);
         }}
@@ -387,10 +443,15 @@ export function CommerceStore() {
       <CheckoutDialog
         open={checkoutOpen}
         quote={quote}
+        quoteReview={activeQuoteReview}
         error={checkoutError}
+        canRefreshPrices={REFRESHABLE_QUOTE_ERROR_CODES.has(checkoutErrorCode)}
+        quoteRefreshing={quoteState === "loading"}
         pending={checkoutPending}
         onClose={() => setCheckoutOpen(false)}
         onPlaceOrder={() => void placeOrder()}
+        onAcceptUpdatedPrice={acceptUpdatedPrice}
+        onRefreshPrices={refreshPrices}
       />
       <ReceiptDialog
         open={receiptOpen && Boolean(currentReceipt)}

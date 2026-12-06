@@ -162,6 +162,19 @@ const apiErrorSchema = z.object({
   details: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
+export const quoteChangedLineSchema = z.object({
+  productId: z.string().uuid(),
+  previousUnitPriceMinor: z.number().int().nonnegative(),
+  currentUnitPriceMinor: z.number().int().nonnegative(),
+  previousPriceVersionId: z.string().uuid().optional(),
+  currentPriceVersionId: z.string().uuid().optional(),
+});
+
+export const quoteChangedDetailsSchema = z.object({
+  changedLines: z.array(quoteChangedLineSchema).min(1),
+  refreshedQuote: quoteSchema,
+});
+
 export const cartItemRequestSchema = z.object({
   productId: z.string().uuid(),
   quantity: z.number().int().min(1).max(20),
@@ -174,6 +187,8 @@ export type MerchantOffer = z.infer<typeof merchantOfferSchema>;
 export type PublishedOffer = z.infer<typeof publishedOfferSchema>;
 export type CartItemRequest = z.infer<typeof cartItemRequestSchema>;
 export type OrderQuote = z.infer<typeof quoteSchema>;
+export type QuoteChangedLine = z.infer<typeof quoteChangedLineSchema>;
+export type QuoteChangedDetails = z.infer<typeof quoteChangedDetailsSchema>;
 export type OrderReceipt = z.infer<typeof orderReceiptSchema>;
 export type SyntheticSession = z.infer<typeof syntheticSessionSchema>["session"];
 export type CurrentSyntheticSession = z.infer<typeof currentSyntheticSessionSchema>["session"];
@@ -346,6 +361,7 @@ export const commerceApi = {
       method: "POST",
       headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
       body: JSON.stringify(body),
+      cache: "no-store",
       signal,
     }),
   createOrder: (
