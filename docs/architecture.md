@@ -138,7 +138,16 @@ sequenceDiagram
   UI-->>Shopper: Confirmation, no real charge
 ```
 
-Expected recovery behavior: malformed request or unknown promo returns a safe 400 envelope; insufficient or changed stock returns 409 and preserves the bag; a repeated key with the same request returns the prior order; the same key with changed request returns 409; an expired or incorrect session cannot read an order; a missing/incorrect order access key returns 404 for the retained guest API compatibility path; an exhausted token bucket returns a safe 429 envelope. The UI displays server messages for quote errors and keeps checkout disabled until a current quote is available.
+Expected recovery behavior: malformed request or unknown promo returns a safe 400 envelope; insufficient or changed stock returns 409 and preserves the bag; a repeated key with the same request returns the prior order; the same key with changed request returns 409; an expired or incorrect session cannot read an order; a missing/incorrect order access key returns 404 for the retained guest API compatibility path; an exhausted token bucket returns a safe 429 envelope. The UI resolves quote error codes through the content model and keeps checkout disabled until a current quote is available.
+
+### Recover checkout
+
+The checkout attempt captures the accepted cart, quote, session and random key. An uncertain response or a
+pending hold keeps those values for **Check order status**. This resubmits the original request to the order
+endpoint, which reconciles against the previous order. A terminal hold failure exposes **Refresh prices**.
+Taking a refreshed quote clears the prior attempt. Successful confirmation or a session change clears the key.
+The pending attempt exists in component memory. The tab's synthetic session and the browser-local bag keep
+their existing persistence rules.
 
 ## 6. Domain, persistence, and data ownership
 

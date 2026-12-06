@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { CartPanel, type CartLine } from "@/components/CartPanel";
 import { CatalogSection, type CatalogState } from "@/components/CatalogSection";
@@ -49,7 +49,12 @@ type QuoteState = "idle" | "loading" | "ready" | "error";
 type CheckoutAttempt = {
   fingerprint: string;
   idempotencyKey: string;
+  body: OrderRequest;
+  quote: OrderQuote;
+  sessionToken: string;
+  cartSnapshot: string;
 };
+type CheckoutOutcome = "unknown" | "pending" | "failed";
 type QuoteReviewState = {
   fingerprint: string;
   details: QuoteChangedDetails;
@@ -83,6 +88,8 @@ export function CommerceStore() {
   const [checkoutError, setCheckoutError] = useState("");
   const [checkoutErrorCode, setCheckoutErrorCode] = useState("");
   const [checkoutAttempt, setCheckoutAttempt] = useState<CheckoutAttempt | null>(null);
+  const [checkoutOutcome, setCheckoutOutcome] = useState<CheckoutOutcome | null>(null);
+  const inFlightCheckout = useRef<CheckoutAttempt | null>(null);
   const [quoteReview, setQuoteReview] = useState<QuoteReviewState | null>(null);
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
@@ -136,6 +143,9 @@ export function CommerceStore() {
     quantity,
   }));
   const sessionToken = identity.session?.token ?? null;
+  const activeAttempt = checkoutAttempt?.sessionToken === sessionToken ? checkoutAttempt : null;
+  const activeOutcome = activeAttempt ? checkoutOutcome : null;
+  const checkingOrder = activeOutcome === "unknown" || activeOutcome === "pending";
   const cartRequestJson = JSON.stringify(cartRequestItems);
   const quoteFetchKey = `${cartRequestJson}|${promoCode ?? ""}|${sessionToken ?? ""}|${quoteNonce}`;
   const activeQuoteResult = quoteResult?.fingerprint === quoteFetchKey ? quoteResult : null;
@@ -243,6 +253,7 @@ export function CommerceStore() {
 
   function handleSessionExpired() {
     identity.expireSession();
+    clearCheckoutAttempt();
     setLatestOrderAccess(null);
     setReceipt(null);
     setReceiptOpen(false);
@@ -252,75 +263,99 @@ export function CommerceStore() {
   function acceptUpdatedPrice() {
     if (!activeQuoteReview) return;
     setQuoteResult({ fingerprint: quoteFetchKey, state: "ready", quote: activeQuoteReview.refreshedQuote });
-    setCheckoutAttempt(null);
+    clearCheckoutAttempt();
     clearCheckoutFeedback();
   }
 
   function refreshPrices() {
-    setCheckoutAttempt(null);
+    clearCheckoutAttempt();
     clearCheckoutFeedback();
     setQuoteNonce((current) => current + 1);
   }
 
+  function clearCheckoutAttempt() {
+    inFlightCheckout.current = null;
+    setCheckoutAttempt(null);
+    setCheckoutOutcome(null);
+    setCheckoutPending(false);
+  }
+
   async function placeOrder() {
-    if (!canCheckout || !quote || quoteState !== "ready" || cartRequestItems.length === 0) return;
+    if (inFlightCheckout.current || !canCheckout) return;
+    if (!sessionToken) {
+      setCheckoutError(t("errors.requestFailed"));
+      return;
+    }
+    if (!checkingOrder && (!quote || quoteState !== "ready" || !cartRequestItems.length)) return;
+    const reusable = activeAttempt && (checkingOrder || activeAttempt.fingerprint === checkoutFingerprint);
     const attempt =
-      checkoutAttempt?.fingerprint === checkoutFingerprint
-        ? checkoutAttempt
-        : {
-            fingerprint: checkoutFingerprint,
-            idempotencyKey: crypto.randomUUID(),
-          };
+      (reusable && activeAttempt) ||
+      (quote && {
+        fingerprint: checkoutFingerprint,
+        idempotencyKey: crypto.randomUUID(),
+        sessionToken,
+        cartSnapshot,
+        quote,
+        body: {
+          items: cartRequestItems,
+          ...(promoCode ? { promoCode } : {}),
+          ...(quote.quoteId ? { quoteId: quote.quoteId } : {}),
+        },
+      });
+    if (!attempt) return;
+    inFlightCheckout.current = attempt;
     setCheckoutAttempt(attempt);
     setCheckoutPending(true);
     clearCheckoutFeedback();
 
-    const requestBody: OrderRequest = {
-      items: cartRequestItems,
-      ...(promoCode ? { promoCode } : {}),
-      ...(quote.quoteId ? { quoteId: quote.quoteId } : {}),
-    };
-
     try {
-      const currentToken = identity.session?.token ?? null;
-      if (!currentToken) {
-        throw new Error("SYNTHETIC_SESSION_REQUIRED");
+      const result = await commerceApi.createOrder(attempt.body, attempt.idempotencyKey, null, attempt.sessionToken);
+      if (inFlightCheckout.current !== attempt) return;
+      if (result.order.status !== "CONFIRMED") {
+        setCheckoutOutcome(result.order.status === "PENDING_HOLD" ? "pending" : "failed");
+        return;
       }
-      const result = await commerceApi.createOrder(requestBody, attempt.idempotencyKey, null, currentToken);
       setReceipt(result.order);
-      setLatestOrderAccess({ sessionToken: currentToken });
-      writeSavedCart({});
-      setPromoCode(null);
-      setPromoDraft("");
-      setCheckoutAttempt(null);
+      setLatestOrderAccess({ sessionToken: attempt.sessionToken });
+      if (getSavedCartSnapshot() === attempt.cartSnapshot) {
+        writeSavedCart({});
+        setPromoCode(null);
+        setPromoDraft("");
+      }
+      clearCheckoutAttempt();
       setCheckoutOpen(false);
       setReceiptError("");
       setReceiptOpen(true);
     } catch (error) {
+      if (inFlightCheckout.current !== attempt) return;
+      setCheckoutOutcome(null);
       if (isSessionExpired(error)) {
         handleSessionExpired();
         setCheckoutOpen(false);
         clearCheckoutFeedback();
-      } else if (error instanceof CommerceApiError && error.code === "QUOTE_CHANGED") {
+      } else if (!(error instanceof CommerceApiError) || error.status >= 500) {
+        setCheckoutOutcome("unknown");
+      } else if (error.code === "QUOTE_CHANGED") {
         const parsedDetails = quoteChangedDetailsSchema.safeParse(error.details);
         if (parsedDetails.success) {
           setQuoteReview({ fingerprint: checkoutFingerprint, details: parsedDetails.data });
         } else {
-          setCheckoutAttempt(null);
+          clearCheckoutAttempt();
           setCheckoutErrorCode(error.code);
           setCheckoutError(resolveErrorMessage(model, t, error));
         }
       } else {
-        if (error instanceof CommerceApiError) {
-          setCheckoutErrorCode(error.code);
-          if (REFRESHABLE_QUOTE_ERROR_CODES.has(error.code)) {
-            setCheckoutAttempt(null);
-          }
+        setCheckoutErrorCode(error.code);
+        if (REFRESHABLE_QUOTE_ERROR_CODES.has(error.code)) {
+          clearCheckoutAttempt();
         }
         setCheckoutError(resolveErrorMessage(model, t, error));
       }
     } finally {
-      setCheckoutPending(false);
+      if (inFlightCheckout.current === attempt) {
+        inFlightCheckout.current = null;
+        setCheckoutPending(false);
+      }
     }
   }
 
@@ -347,6 +382,7 @@ export function CommerceStore() {
     setCheckoutError("");
     setReceiptError("");
     if (role !== identity.selectedRoleCode) {
+      clearCheckoutAttempt();
       setLatestOrderAccess(null);
       setReceipt(null);
       setReceiptOpen(false);
@@ -418,6 +454,7 @@ export function CommerceStore() {
         isCheckoutPending={checkoutPending}
         latestOrder={hasLatestOrder}
         canCheckout={canCheckout}
+        canRecoverOrder={checkingOrder}
         mobileOpen={mobileCartOpen}
         onQuantityChange={changeQuantity}
         onPromoDraftChange={setPromoDraft}
@@ -442,10 +479,11 @@ export function CommerceStore() {
       />
       <CheckoutDialog
         open={checkoutOpen}
-        quote={quote}
+        quote={checkingOrder ? (activeAttempt?.quote ?? null) : quote}
         quoteReview={activeQuoteReview}
         error={checkoutError}
-        canRefreshPrices={REFRESHABLE_QUOTE_ERROR_CODES.has(checkoutErrorCode)}
+        canRefreshPrices={REFRESHABLE_QUOTE_ERROR_CODES.has(checkoutErrorCode) || activeOutcome === "failed"}
+        outcome={activeOutcome}
         quoteRefreshing={quoteState === "loading"}
         pending={checkoutPending}
         onClose={() => setCheckoutOpen(false)}

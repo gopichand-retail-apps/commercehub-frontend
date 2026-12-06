@@ -23,6 +23,7 @@ interface CheckoutDialogProps {
   canRefreshPrices?: boolean;
   quoteRefreshing?: boolean;
   pending: boolean;
+  outcome?: "unknown" | "pending" | "failed" | null;
   onClose: () => void;
   onPlaceOrder: () => void;
   onAcceptUpdatedPrice?: () => void;
@@ -94,20 +95,33 @@ export function CheckoutDialog({
   canRefreshPrices = false,
   quoteRefreshing = false,
   pending,
+  outcome,
   onClose,
   onPlaceOrder,
   onAcceptUpdatedPrice,
   onRefreshPrices,
 }: CheckoutDialogProps) {
   const { t } = useContent();
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const refreshRef = useRef<HTMLButtonElement>(null);
   const changedLineRef = useRef<HTMLDivElement>(null);
   const displayQuote = quoteReview ? quoteReview.refreshedQuote : quote;
 
   useEffect(() => {
-    if (open && quoteReview) {
-      changedLineRef.current?.focus();
-    }
-  }, [open, quoteReview]);
+    if (!open || pending) return;
+    if (quoteReview) changedLineRef.current?.focus();
+    else if (outcome === "failed") refreshRef.current?.focus();
+    else if (outcome) actionRef.current?.focus();
+  }, [open, outcome, pending, quoteReview]);
+
+  const checkingOrder = outcome === "unknown" || outcome === "pending";
+  const announcement = quoteReview
+    ? t("checkout.priceChangedAnnouncement")
+    : outcome
+      ? t(`checkout.outcome.${outcome}`)
+      : pending
+        ? t("checkout.pending")
+        : "";
 
   return (
     <StoreDialog open={open} labelledBy="checkout-title" className="checkout-dialog" onClose={onClose}>
@@ -121,9 +135,6 @@ export function CheckoutDialog({
         {quoteReview && (
           <div className="quote-change-banner">
             <h3>{t("checkout.reviewUpdatedPrice")}</h3>
-            <p role="status" aria-live="polite">
-              {t("checkout.priceChangedAnnouncement")}
-            </p>
           </div>
         )}
         {displayQuote && (
@@ -143,31 +154,54 @@ export function CheckoutDialog({
           </span>
           <span className="simulation-label">{t("checkout.simulatedTag")}</span>
         </div>
+        <p role="status" aria-live="polite" className={announcement ? "quote-status" : "sr-only"}>
+          {announcement}
+        </p>
         {error && (
           <p className="checkout-error" role="alert">
             {error}
           </p>
         )}
         {canRefreshPrices && !quoteReview && (
-          <button type="button" className="refresh-prices-button" onClick={onRefreshPrices} disabled={quoteRefreshing}>
+          <button
+            type="button"
+            className="refresh-prices-button"
+            ref={refreshRef}
+            onClick={onRefreshPrices}
+            disabled={quoteRefreshing}
+          >
             {t("checkout.refreshPrices")}
           </button>
         )}
         {quoteReview ? (
-          <button type="button" className="solid-button place-order-button" onClick={onAcceptUpdatedPrice}>
+          <button
+            type="button"
+            className="solid-button place-order-button"
+            onClick={() => {
+              onAcceptUpdatedPrice?.();
+              requestAnimationFrame(() => actionRef.current?.focus());
+            }}
+          >
             {t("checkout.acceptUpdatedPrice")}
             <ArrowRight size={17} aria-hidden="true" />
           </button>
         ) : (
-          <button
-            type="button"
-            className="solid-button place-order-button"
-            onClick={onPlaceOrder}
-            disabled={!quote || pending}
-          >
-            {pending ? t("checkout.pending") : t("checkout.placeOrder")}
-            {!pending && <ArrowRight size={17} aria-hidden="true" />}
-          </button>
+          outcome !== "failed" && (
+            <button
+              type="button"
+              className="solid-button place-order-button"
+              ref={actionRef}
+              onClick={onPlaceOrder}
+              disabled={!quote || pending}
+            >
+              {pending
+                ? t("checkout.pending")
+                : checkingOrder
+                  ? t("checkout.checkOrderStatus")
+                  : t("checkout.placeOrder")}
+              {!pending && <ArrowRight size={17} aria-hidden="true" />}
+            </button>
+          )
         )}
         <p className="small-demo-copy">
           <ShieldCheck size={14} aria-hidden="true" /> {t("checkout.safety")}

@@ -24,6 +24,7 @@ interface CartPanelProps {
   isCheckoutPending: boolean;
   latestOrder: boolean;
   canCheckout: boolean;
+  canRecoverOrder?: boolean;
   mobileOpen: boolean;
   onQuantityChange: (productId: string, quantity: number) => void;
   onPromoDraftChange: (value: string) => void;
@@ -44,6 +45,7 @@ export function CartPanel({
   isCheckoutPending,
   latestOrder,
   canCheckout,
+  canRecoverOrder = false,
   mobileOpen,
   onQuantityChange,
   onPromoDraftChange,
@@ -100,6 +102,11 @@ export function CartPanel({
             </span>
             <h3>{t("cart.emptyTitle")}</h3>
             <p>{t("cart.emptyDescription")}</p>
+            {canRecoverOrder && (
+              <button type="button" className="checkout-button" onClick={onCheckout} disabled={isCheckoutPending}>
+                {t("checkout.checkOrderStatus")}
+              </button>
+            )}
             <a href="#collection" onClick={onCloseMobile}>
               {t("cart.browse")}
             </a>
@@ -237,9 +244,15 @@ export function CartPanel({
               type="button"
               className="checkout-button"
               onClick={onCheckout}
-              disabled={!quote || quoteState !== "ready" || isCheckoutPending || !canCheckout}
+              disabled={(!canRecoverOrder && (!quote || quoteState !== "ready")) || isCheckoutPending || !canCheckout}
             >
-              <span>{isCheckoutPending ? t("cart.checkoutPending") : t("cart.checkout")}</span>
+              <span>
+                {isCheckoutPending
+                  ? t("cart.checkoutPending")
+                  : canRecoverOrder
+                    ? t("checkout.checkOrderStatus")
+                    : t("cart.checkout")}
+              </span>
               <strong>{quote ? formatMoney(quote.totalMinor, quote.currency, model.locale) : "—"}</strong>
             </button>
             <p className="checkout-footnote">{t("cart.checkoutSafety")}</p>

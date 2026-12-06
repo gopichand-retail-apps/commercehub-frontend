@@ -113,7 +113,7 @@ const orderLineSchema = z.object({
 const orderReceiptSchema = z.object({
   orderId: z.string().uuid(),
   quoteId: z.string().uuid().nullable().optional(),
-  status: z.string(),
+  status: z.enum(["CONFIRMED", "PENDING_HOLD", "HOLD_FAILED"]),
   pendingReason: z.string().nullable().optional(),
   subtotalMinor: z.number().int().nonnegative(),
   discountMinor: z.number().int().nonnegative(),

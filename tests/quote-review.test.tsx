@@ -204,11 +204,11 @@ describe("CH-02 Quote Review UI", () => {
     await openCheckoutForMug();
 
     fireEvent.click(screen.getByRole("button", { name: translate("checkout.placeOrder") }));
-    await screen.findByText(translate("errors.requestFailed"));
+    await screen.findByText(translate("checkout.outcome.unknown"));
     const firstKey = createOrderSpy.mock.calls[0]?.[1];
     expect(quoteSpy).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: translate("checkout.placeOrder") }));
+    fireEvent.click(screen.getByRole("button", { name: translate("checkout.checkOrderStatus") }));
     expect(createOrderSpy.mock.calls[1]?.[1]).toBe(firstKey);
     await screen.findByText(model.messages["errors.QUOTE_EXPIRED"]);
     expect(quoteSpy).toHaveBeenCalledTimes(1);
@@ -223,6 +223,33 @@ describe("CH-02 Quote Review UI", () => {
       items: [{ productId: products[1].id, quantity: 1 }],
       quoteId: QUOTE_ID_2,
     });
+  });
+
+  test("checks a lost reply and pending hold with the original checkout request", async () => {
+    const quote = mugQuote(QUOTE_ID_1, PV_ID_1, 2800);
+    const confirmed = receiptForQuote(quote);
+    jest.spyOn(commerceApi, "products").mockResolvedValue({ products });
+    jest.spyOn(commerceApi, "quote").mockResolvedValue({ quote });
+    const submit = jest
+      .spyOn(commerceApi, "createOrder")
+      .mockRejectedValueOnce(new TypeError("Connection lost"))
+      .mockResolvedValueOnce({ order: { ...confirmed, status: "PENDING_HOLD" }, duplicate: true })
+      .mockResolvedValueOnce({ order: confirmed, duplicate: true });
+
+    await openCheckoutForMug();
+    fireEvent.click(screen.getByRole("button", { name: translate("checkout.placeOrder") }));
+    await screen.findByText("We could not confirm your order");
+    const statusButton = screen.getByRole("button", { name: "Check order status" });
+    expect(statusButton).toHaveFocus();
+    fireEvent.click(statusButton);
+    const waiting = await screen.findByText("Awaiting confirmation");
+    expect(waiting).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("heading", { name: translate("receipt.title") })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check order status" }));
+    await screen.findByRole("heading", { name: translate("receipt.title") });
+    expect(submit.mock.calls).toHaveLength(3);
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
+    expect(submit.mock.calls[2]).toEqual(submit.mock.calls[0]);
   });
 
   test("surfaces 422 MIXED_CURRENCY error in bag and disables checkout", async () => {
