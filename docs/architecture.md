@@ -98,6 +98,11 @@ flowchart LR
 
 The source map follows the existing framework directories and test placement.
 
+The content provider validates both the fetched JSON and the copy bundled at build time with the same schema.
+On HTTP, parse, network or schema failure, it renders the bundled model and exposes a polite status and a
+retry button. Retry uses the same `no-store` request and replaces the metadata and translations on success.
+The storefront stays mounted while retry is pending.
+
 ## 4. Screens, navigation, and lifecycle
 
 UI entry and interaction owners:

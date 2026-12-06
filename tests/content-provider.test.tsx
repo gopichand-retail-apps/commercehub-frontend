@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { ContentProvider } from "@/components/ContentProvider";
 import { useContent, type ContentContextValue } from "@/lib/content-context";
@@ -76,12 +76,13 @@ describe("content model provider", () => {
   });
 
   test.each([
-    ["an HTTP failure", () => jsonResponse(model, false)],
+    ["HTTP 500", () => jsonResponse(model, false)],
     ["an invalid schema", () => jsonResponse({ ...model, version: 2 })],
     ["a model for another application", () => jsonResponse({ ...model, appId: "another-app" })],
     ["a missing title", () => jsonResponse(withMessages({ "meta.title": "" }))],
     ["a missing description", () => jsonResponse(withMessages({ "meta.description": "" }))],
-  ])("shows an alert for %s", async (_reason, response) => {
+    ["invalid JSON", () => ({ ok: true, json: jest.fn().mockRejectedValue(new SyntaxError("invalid JSON")) })],
+  ])("renders bundled content with a polite banner for %s", async (_reason, response) => {
     fetchMock.mockResolvedValueOnce(response());
 
     render(
@@ -90,30 +91,28 @@ describe("content model provider", () => {
       </ContentProvider>,
     );
 
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    await screen.findByText(`${model.messages["meta.title"]} — ${model.locale}`);
+    expect(screen.getByRole("status")).toHaveTextContent("Showing saved storefront content");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
   });
 
-  test("shows an alert when fetching or parsing the model rejects", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("network unavailable"));
-
+  test("loads fresh content and removes the banner after retrying a network error", async () => {
+    const freshModel = { ...withMessages({ "meta.title": "Fresh storefront" }), locale: "en-GB" };
+    fetchMock.mockRejectedValueOnce(new Error("network unavailable")).mockResolvedValueOnce(jsonResponse(freshModel));
     render(
       <ContentProvider appId="commercehub" modelUrl="/model.json">
         <ContentProbe />
       </ContentProvider>,
     );
-    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: jest.fn().mockRejectedValue(new Error("invalid JSON")),
-    });
-    const secondRender = render(
-      <ContentProvider appId="commercehub" modelUrl="/model.json">
-        <ContentProbe />
-      </ContentProvider>,
-    );
-    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
-    secondRender.unmount();
+    await screen.findByText(`${model.messages["meta.title"]} — ${model.locale}`);
+    expect(screen.getByRole("status")).toHaveTextContent("Showing saved storefront content");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("Fresh storefront — en-GB");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith("/model.json", expect.objectContaining({ cache: "no-store" }));
+    expect(document.title).toBe("Fresh storefront");
+    expect(document.documentElement.lang).toBe("en-GB");
   });
 
   test("does not update state after an in-flight model request is aborted", async () => {

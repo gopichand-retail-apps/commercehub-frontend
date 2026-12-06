@@ -3,6 +3,8 @@
   "appId": "commercehub",
   "locale": "en-US",
   "messages": {
+    "content.fallback": "Showing saved storefront content. Refresh to get the latest copy.",
+    "content.retry": "Retry",
     "meta.title": "Common Ground | CommerceHub",
     "meta.description": "A fictional storefront for everyday goods using synthetic catalog data.",
     "app.releaseVersion": "Version {{version}}",
