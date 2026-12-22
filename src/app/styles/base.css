@@ -81,3 +81,17 @@ img {
   white-space: nowrap;
   border: 0;
 }
+
+.content-model-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.content-model-banner button {
+  min-height: 44px;
+  min-width: 44px;
+}

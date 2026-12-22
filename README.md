@@ -36,6 +36,18 @@ different local origin. Production mock mode requires
 `COMMERCEHUB_MOCK_API_URL`; live mode requires `COMMERCEHUB_REAL_API_URL`. These
 origins are read by Next.js server rewrites, not exposed to browser code.
 
+## Storefront copy
+
+The storefront fetches and validates the public content model without caching the request. If loading fails,
+the page opens with the validated bundled copy and a **Retry** banner. A successful retry updates the page copy,
+document title, description and locale.
+
+## Checkout recovery
+
+Accepting a refreshed price starts a new checkout attempt. If checkout loses its reply or the API reports a
+pending hold, **Check order status** sends the original quote, cart and checkout key under the same synthetic
+session. Checkout displays the receipt once the API confirms it. Signing out clears the in-memory attempt.
+
 ## Checks
 
 For a clean checkout, configure the selected API and run the build before type checking so Next.js can generate its route types:

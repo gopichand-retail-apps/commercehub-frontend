@@ -3,6 +3,7 @@ import {
   getEmptyCartSnapshot,
   getSavedCartSnapshot,
   parseSavedCart,
+  recoverCart,
   subscribeToCart,
   writeSavedCart,
 } from "@/lib/commerce-utils";
@@ -79,4 +80,19 @@ describe("browser cart utilities", () => {
     });
     expect(writeSavedCart({ coffee: 1 })).toBe(false);
   });
+});
+
+it("keeps valid siblings when another saved line exceeds the cap", () => {
+  expect(parseSavedCart('{"coffee":21,"mug":2,"bad":-1}')).toEqual({ mug: 2 });
+  expect(writeSavedCart({ coffee: 21 })).toBe(false);
+});
+
+it("bounds saved lines by available stock and reports corrections", () => {
+  expect(
+    recoverCart('{"zero":1,"low":9,"missing":1,"ok":20}', [
+      { id: "zero", stockQuantity: 0 },
+      { id: "low", stockQuantity: 3 },
+      { id: "ok", stockQuantity: 30 },
+    ]),
+  ).toEqual({ cart: { low: 3, ok: 20 }, corrected: true });
 });

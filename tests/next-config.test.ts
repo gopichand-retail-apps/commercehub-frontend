@@ -28,6 +28,11 @@ afterAll(() => {
 });
 
 describe("Next.js API rewrite configuration", () => {
+  test("keeps the repository's agent instructions under source control", async () => {
+    const config = await loadNextConfig("true");
+    expect(config.agentRules).toBe(false);
+  });
+
   test("routes mock mode to the configured API origin", async () => {
     const config = await loadNextConfig("true", {
       COMMERCEHUB_MOCK_API_URL: "https://mock-api.example.test",

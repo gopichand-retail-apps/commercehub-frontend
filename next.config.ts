@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { isMock, resolveCommerceHubApiOrigin } from "./src/lib/config";
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   distDir: process.env.COMMERCEHUB_NEXT_DIST_DIR ?? ".next",
   cacheComponents: true,
   partialPrefetching: true,

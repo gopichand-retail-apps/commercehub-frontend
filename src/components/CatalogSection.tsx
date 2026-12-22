@@ -8,6 +8,7 @@ import { ProductCard } from "@/components/ProductCard";
 export type CatalogState = "loading" | "ready" | "error";
 
 interface CatalogSectionProps {
+  cart?: Record<string, number>;
   visibleProducts: Product[];
   categories: Array<{ id: string; label: string }>;
   activeCategory: string;
@@ -27,6 +28,7 @@ interface CatalogSectionProps {
 }
 
 export function CatalogSection({
+  cart = {},
   visibleProducts,
   categories,
   activeCategory,
@@ -139,7 +141,14 @@ export function CatalogSection({
       {catalogState === "ready" && visibleProducts.length > 0 && (
         <div className="product-grid">
           {visibleProducts.map((product, index) => (
-            <ProductCard key={product.id} product={product} eagerImage={index < 3} onAdd={onAdd} onView={onView} />
+            <ProductCard
+              quantity={cart[product.id] ?? 0}
+              key={product.id}
+              product={product}
+              eagerImage={index < 3}
+              onAdd={onAdd}
+              onView={onView}
+            />
           ))}
         </div>
       )}

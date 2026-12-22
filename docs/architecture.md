@@ -98,6 +98,15 @@ flowchart LR
 
 The source map follows the existing framework directories and test placement.
 
+The content provider validates both the fetched JSON and the copy bundled at build time with the same schema.
+On HTTP, parse, network or schema failure, it renders the bundled model and exposes a polite status and a
+retry button. Retry uses the same `no-store` request and replaces the metadata and translations on success.
+The storefront stays mounted while retry is pending.
+
+The storefront composes catalog filtering, quote refresh and owned receipt lookup through dedicated hooks.
+The merchant panel owns draft editing and mutations, with rendering of the offer list and draft validation in
+their own modules. The API adapter shares offer response schemas with its typed merchant contracts.
+
 ## 4. Screens, navigation, and lifecycle
 
 UI entry and interaction owners:
@@ -138,7 +147,16 @@ sequenceDiagram
   UI-->>Shopper: Confirmation, no real charge
 ```
 
-Expected recovery behavior: malformed request or unknown promo returns a safe 400 envelope; insufficient or changed stock returns 409 and preserves the bag; a repeated key with the same request returns the prior order; the same key with changed request returns 409; an expired or incorrect session cannot read an order; a missing/incorrect order access key returns 404 for the retained guest API compatibility path; an exhausted token bucket returns a safe 429 envelope. The UI displays server messages for quote errors and keeps checkout disabled until a current quote is available.
+Expected recovery behavior: malformed request or unknown promo returns a safe 400 envelope; insufficient or changed stock returns 409 and preserves the bag; a repeated key with the same request returns the prior order; the same key with changed request returns 409; an expired or incorrect session cannot read an order; a missing/incorrect order access key returns 404 for the retained guest API compatibility path; an exhausted token bucket returns a safe 429 envelope. The UI resolves quote error codes through the content model and keeps checkout disabled until a current quote is available.
+
+### Recover checkout
+
+The checkout attempt captures the accepted cart, quote, session and random key. An uncertain response or a
+pending hold keeps those values for **Check order status**. This resubmits the original request to the order
+endpoint, which reconciles against the previous order. A terminal hold failure exposes **Refresh prices**.
+Taking a refreshed quote clears the prior attempt. Successful confirmation or a session change clears the key.
+The pending attempt exists in component memory. The tab's synthetic session and the browser-local bag keep
+their existing persistence rules.
 
 ## 6. Domain, persistence, and data ownership
 
@@ -348,3 +366,7 @@ See [`quality-status.md`](https://github.com/gopichand-retail-apps/commercehub-b
 Start with [README.md](../README.md) and this guide. The companion repository is [commercehub-backend](https://github.com/gopichand-retail-apps/commercehub-backend); clone the pair as siblings when using the existing local integration/model contract. This guide is inside the current repository and does not depend on a parent-folder architecture file to exist.
 
 Update this guide when owned source, routes, persistence, identity, UI states, egress, or deployment behavior changes. Coordinate public contract changes with the companion repository and tests. Preserve existing data, run isolated checks with synthetic records, record failures, and review release and infrastructure changes before publication.
+
+## Bag limits and corrections
+
+The stock-only controls could exceed the API limit and one invalid saved line discarded the entire bag. The shared limit is the lesser of stock and 20. Invalid lines are filtered individually and adjusted bags require review before a new order.

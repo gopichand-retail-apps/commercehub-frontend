@@ -161,6 +161,138 @@ describe("CommerceHub API client", () => {
     await expect(commerceApi.products()).rejects.toThrow("offline");
   });
 
+  test("validates businesses, published offers, and merchant offer operations", async () => {
+    const business = {
+      id: "11111111-1111-4111-8111-111111111101",
+      slug: "common-ground",
+      name: "Common Ground",
+      stockAuthority: "LOCAL" as const,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ businesses: [business] }));
+    await expect(commerceApi.businesses()).resolves.toEqual({ businesses: [business] });
+    expect(lastRequest().url).toBe("/api/v2/businesses");
+
+    const publishedOffer = {
+      id: "11111111-1111-4111-8111-111111111111",
+      businessId: business.id,
+      productId: null,
+      sku: "harbor-kettle",
+      title: "Harbor Kettle",
+      state: "PUBLISHED" as const,
+      version: 2,
+      priceVersionId: "22222222-2222-4222-8222-222222222222",
+      currency: "CAD",
+      unitPriceMinor: 4200,
+      effectiveFrom: "2026-01-01T00:00:00Z",
+      effectiveTo: null,
+      stockQuantity: null,
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ offers: [publishedOffer] }));
+    await expect(commerceApi.publishedOffers(business.id)).resolves.toEqual({ offers: [publishedOffer] });
+    expect(lastRequest().url).toBe(`/api/v2/offers?businessId=${business.id}`);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ offers: [publishedOffer] }));
+    await expect(commerceApi.publishedOffers()).resolves.toEqual({ offers: [publishedOffer] });
+    expect(lastRequest().url).toBe("/api/v2/offers");
+
+    const merchantOffer = {
+      id: publishedOffer.id,
+      businessId: business.id,
+      productId: null,
+      sku: "harbor-kettle",
+      title: "Harbor Kettle",
+      state: "DRAFT" as const,
+      version: 1,
+      priceVersions: [
+        {
+          id: publishedOffer.priceVersionId,
+          currency: "CAD",
+          unitPriceMinor: 4200,
+          effectiveFrom: "2026-01-01T00:00:00Z",
+          effectiveTo: null,
+        },
+      ],
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ offers: [merchantOffer] }));
+    await expect(commerceApi.merchantOffers("A".repeat(43))).resolves.toEqual({ offers: [merchantOffer] });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(merchantOffer, 201));
+    await expect(
+      commerceApi.upsertOffer(merchantOffer.id, null, "A".repeat(43), {
+        sku: "harbor-kettle",
+        title: "Harbor Kettle",
+        currency: "CAD",
+        unitPriceMinor: 4200,
+        effectiveFrom: "2026-01-01T00:00:00Z",
+      }),
+    ).resolves.toEqual(merchantOffer);
+    expect(lastRequest().headers.has("If-Match")).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...merchantOffer, version: 2 }));
+    await expect(
+      commerceApi.upsertOffer(merchantOffer.id, '"1"', "A".repeat(43), {
+        sku: "harbor-kettle",
+        title: "Harbor Kettle",
+        currency: "CAD",
+        unitPriceMinor: 4200,
+        effectiveFrom: "2026-01-01T00:00:00Z",
+      }),
+    ).resolves.toEqual({ ...merchantOffer, version: 2 });
+    expect(lastRequest().headers.get("If-Match")).toBe('"1"');
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...merchantOffer, state: "PUBLISHED", version: 3 }));
+    await expect(commerceApi.publishOffer(merchantOffer.id, '"2"', "A".repeat(43))).resolves.toEqual({
+      ...merchantOffer,
+      state: "PUBLISHED",
+      version: 3,
+    });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...merchantOffer, state: "PUBLISHED", version: 4 }));
+    await expect(
+      commerceApi.publishOffer(merchantOffer.id, null, "A".repeat(43), {
+        currency: "CAD",
+        unitPriceMinor: 4300,
+        effectiveFrom: "2027-01-01T00:00:00Z",
+      }),
+    ).resolves.toEqual({ ...merchantOffer, state: "PUBLISHED", version: 4 });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...merchantOffer, version: 5 }));
+    await expect(
+      commerceApi.closePriceVersion(
+        merchantOffer.id,
+        publishedOffer.priceVersionId,
+        null,
+        "A".repeat(43),
+        "2026-12-01T00:00:00Z",
+      ),
+    ).resolves.toEqual({ ...merchantOffer, version: 5 });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ ...merchantOffer, version: 6 }));
+    await expect(
+      commerceApi.closePriceVersion(
+        merchantOffer.id,
+        publishedOffer.priceVersionId,
+        '"5"',
+        "A".repeat(43),
+        "2026-12-01T00:00:00Z",
+      ),
+    ).resolves.toEqual({ ...merchantOffer, version: 6 });
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ code: "PRICE_INTERVAL_OVERLAP", message: "Overlap", details: { x: 1 } }, 409),
+    );
+    await expect(commerceApi.publishOffer(merchantOffer.id, null, "A".repeat(43))).rejects.toMatchObject({
+      code: "PRICE_INTERVAL_OVERLAP",
+      details: { x: 1 },
+    });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse({ quote }));
+    await expect(
+      commerceApi.quote({ items: [{ productId: products[0].id, quantity: 1 }] }, undefined, "A".repeat(43)),
+    ).resolves.toEqual({ quote });
+    expect(lastRequest().headers.get("Authorization")).toBe(`Bearer ${"A".repeat(43)}`);
+  });
+
   test("enforces the public cart item request schema", () => {
     expect(cartItemRequestSchema.safeParse({ productId: products[0].id, quantity: 1 }).success).toBe(true);
     expect(cartItemRequestSchema.safeParse({ productId: products[0].id, quantity: 0 }).success).toBe(false);

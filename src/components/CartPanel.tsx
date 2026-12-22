@@ -7,7 +7,7 @@ import { StoreDialog } from "@/components/StoreDialog";
 import type { OrderQuote, Product } from "@/lib/commerce-api";
 import { useContent } from "@/lib/content-context";
 import { dataStringAt } from "@/lib/content-schema";
-import { formatMoney } from "@/lib/commerce-utils";
+import { cartLimit, formatMoney } from "@/lib/commerce-utils";
 
 export interface CartLine {
   product: Product;
@@ -15,6 +15,8 @@ export interface CartLine {
 }
 
 interface CartPanelProps {
+  onConfirmChanges?: (() => void) | undefined;
+  saveFailed?: boolean;
   lines: CartLine[];
   quote: OrderQuote | null;
   quoteState: "idle" | "loading" | "ready" | "error";
@@ -24,6 +26,7 @@ interface CartPanelProps {
   isCheckoutPending: boolean;
   latestOrder: boolean;
   canCheckout: boolean;
+  canRecoverOrder?: boolean;
   mobileOpen: boolean;
   onQuantityChange: (productId: string, quantity: number) => void;
   onPromoDraftChange: (value: string) => void;
@@ -35,6 +38,8 @@ interface CartPanelProps {
 }
 
 export function CartPanel({
+  onConfirmChanges,
+  saveFailed,
   lines,
   quote,
   quoteState,
@@ -44,6 +49,7 @@ export function CartPanel({
   isCheckoutPending,
   latestOrder,
   canCheckout,
+  canRecoverOrder = false,
   mobileOpen,
   onQuantityChange,
   onPromoDraftChange,
@@ -93,6 +99,15 @@ export function CartPanel({
           </div>
         </div>
 
+        {saveFailed && <p role="alert">{t("errors.requestFailed")}</p>}
+        {onConfirmChanges && (
+          <div role="alert">
+            {t("cart.corrected")}{" "}
+            <button type="button" onClick={onConfirmChanges}>
+              {t("cart.confirm")}
+            </button>
+          </div>
+        )}
         {lines.length === 0 ? (
           <div className="empty-cart">
             <span className="empty-cart-icon">
@@ -100,6 +115,11 @@ export function CartPanel({
             </span>
             <h3>{t("cart.emptyTitle")}</h3>
             <p>{t("cart.emptyDescription")}</p>
+            {canRecoverOrder && (
+              <button type="button" className="checkout-button" onClick={onCheckout} disabled={isCheckoutPending}>
+                {t("checkout.checkOrderStatus")}
+              </button>
+            )}
             <a href="#collection" onClick={onCloseMobile}>
               {t("cart.browse")}
             </a>
@@ -128,6 +148,9 @@ export function CartPanel({
                         <Trash2 size={15} aria-hidden="true" />
                       </button>
                     </div>
+                    {quantity >= cartLimit(product.stockQuantity) && (
+                      <small role="status">{t("cart.limit", { count: quantity })}</small>
+                    )}
                     <div
                       className="quantity-control"
                       aria-label={t("cart.quantity", {
@@ -147,7 +170,7 @@ export function CartPanel({
                       <button
                         type="button"
                         onClick={() => onQuantityChange(product.id, quantity + 1)}
-                        disabled={quantity >= product.stockQuantity}
+                        disabled={quantity >= cartLimit(product.stockQuantity)}
                         aria-label={t("cart.addOne", {
                           name: dataStringAt(model, "products", product.slug, "name"),
                         })}
@@ -237,9 +260,19 @@ export function CartPanel({
               type="button"
               className="checkout-button"
               onClick={onCheckout}
-              disabled={!quote || quoteState !== "ready" || isCheckoutPending || !canCheckout}
+              disabled={
+                (!canRecoverOrder && (Boolean(onConfirmChanges) || !quote || quoteState !== "ready")) ||
+                isCheckoutPending ||
+                !canCheckout
+              }
             >
-              <span>{isCheckoutPending ? t("cart.checkoutPending") : t("cart.checkout")}</span>
+              <span>
+                {isCheckoutPending
+                  ? t("cart.checkoutPending")
+                  : canRecoverOrder
+                    ? t("checkout.checkOrderStatus")
+                    : t("cart.checkout")}
+              </span>
               <strong>{quote ? formatMoney(quote.totalMinor, quote.currency, model.locale) : "—"}</strong>
             </button>
             <p className="checkout-footnote">{t("cart.checkoutSafety")}</p>
