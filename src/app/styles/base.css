@@ -1,15 +1,15 @@
 :root {
   color-scheme: light;
-  --paper: #f3f5ef;
+  --paper: #fcf8f1;
   --white: #fff;
-  --ink: #202a23;
-  --muted: #647168;
-  --forest: #214b36;
-  --forest-deep: #173a2a;
-  --sage: #dce8df;
-  --lime: #e5ee7a;
-  --coral: #e97862;
-  --line: #d8dfd8;
+  --ink: #2d2923;
+  --muted: #685f54;
+  --forest: #874128;
+  --forest-deep: #30291f;
+  --sage: #f2e9d9;
+  --lime: #f7cd85;
+  --coral: #f4976e;
+  --line: #e4dacc;
   --sky: #e2edf0;
   --display: "Roboto Variable", Roboto, sans-serif;
   --body: "Roboto Variable", Roboto, sans-serif;

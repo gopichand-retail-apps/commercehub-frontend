@@ -32,16 +32,15 @@ export function SiteHeader({ itemCount, hasLatestOrder, onOpenBag, onViewLatestO
   const numberFormat = new Intl.NumberFormat(model.locale);
   return (
     <header className="site-header">
-      <a className="brand-lockup" href="#top" aria-label={t("header.home")}>
+      <div className="brand-lockup">
         <span className="brand-mark" aria-hidden="true">
           {brandMark}
         </span>
-        <span className="brand-name">
-          {t("brand.wordmarkTop")}
-          <br />
+        <a href="#top" className="brand-name" aria-label={t("header.home")}>
+          {t("brand.wordmarkTop")} <br />
           {t("brand.wordmarkBottom")}
-        </span>
-      </a>
+        </a>
+      </div>
       <nav className="desktop-nav" aria-label={t("header.navigation")}>
         <a href="#collection">{t("header.shop")}</a>
         <a href="#our-approach">{t("header.approach")}</a>
@@ -61,8 +60,7 @@ export function SiteHeader({ itemCount, hasLatestOrder, onOpenBag, onViewLatestO
           aria-label={t("header.bagCount", { count: numberFormat.format(itemCount) })}
         >
           <ShoppingBag size={18} aria-hidden="true" />
-          <span>{t("header.bag")}</span>
-          <span className="bag-trigger-count">{itemCount}</span>
+          <span>{t("header.bag")}</span> <span className="bag-trigger-count">{numberFormat.format(itemCount)}</span>
         </button>
       </div>
     </header>

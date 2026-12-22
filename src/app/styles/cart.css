@@ -133,6 +133,7 @@
   align-items: center;
   margin-top: 8px;
   border: 1px solid var(--line);
+  border-radius: 8px;
 }
 
 .quantity-control button {
@@ -286,6 +287,7 @@
   cursor: pointer;
   font-size: 11px;
   text-align: left;
+  border-radius: 12px;
 }
 
 .checkout-button:hover:not(:disabled) {
