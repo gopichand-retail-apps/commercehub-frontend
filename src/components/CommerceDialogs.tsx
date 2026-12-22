@@ -7,11 +7,12 @@ import { StoreDialog } from "@/components/StoreDialog";
 import type { OrderQuote, OrderReceipt, Product, QuoteChangedDetails, QuoteChangedLine } from "@/lib/commerce-api";
 import { useContent } from "@/lib/content-context";
 import { dataString, dataStringAt, dataStringFrom } from "@/lib/content-schema";
-import { formatMoney } from "@/lib/commerce-utils";
+import { cartLimit, formatMoney } from "@/lib/commerce-utils";
 
 interface ProductDialogProps {
   product: Product | null;
   onClose: () => void;
+  quantity?: number;
   onAdd: (product: Product) => void;
 }
 
@@ -38,7 +39,7 @@ interface ReceiptDialogProps {
   onClose: () => void;
 }
 
-export function ProductDialog({ product, onClose, onAdd }: ProductDialogProps) {
+export function ProductDialog({ quantity = 0, product, onClose, onAdd }: ProductDialogProps) {
   const { model, t } = useContent();
   const currency = dataString(model, "currency.code");
   return (
@@ -69,13 +70,21 @@ export function ProductDialog({ product, onClose, onAdd }: ProductDialogProps) {
             <p className="quick-view-description">{dataStringAt(model, "products", product.slug, "description")}</p>
             <div className="quick-view-price">
               <strong>{formatMoney(product.priceMinor, currency, model.locale)}</strong>
-              <span>{product.stockQuantity <= 5 ? t("dialog.quickFewLeft") : t("dialog.quickAvailable")}</span>
+              <span>
+                {!product.stockQuantity
+                  ? t("cart.unavailable")
+                  : quantity >= cartLimit(product.stockQuantity)
+                    ? t("cart.limit", { count: quantity })
+                    : product.stockQuantity <= 5
+                      ? t("dialog.quickFewLeft")
+                      : t("dialog.quickAvailable")}
+              </span>
             </div>
             <button
               type="button"
               className="solid-button quick-add-button"
               onClick={() => onAdd(product)}
-              disabled={product.stockQuantity === 0}
+              disabled={quantity >= cartLimit(product.stockQuantity)}
             >
               <ShoppingBag size={17} aria-hidden="true" /> {t("dialog.addToBag")}
             </button>

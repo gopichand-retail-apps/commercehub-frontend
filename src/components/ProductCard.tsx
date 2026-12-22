@@ -3,16 +3,17 @@ import { ArrowUpRight, Plus } from "lucide-react";
 import type { Product } from "@/lib/commerce-api";
 import { useContent } from "@/lib/content-context";
 import { dataString, dataStringAt, dataStringFrom } from "@/lib/content-schema";
-import { formatMoney } from "@/lib/commerce-utils";
+import { cartLimit, formatMoney } from "@/lib/commerce-utils";
 
 interface ProductCardProps {
   product: Product;
   eagerImage?: boolean;
+  quantity?: number;
   onAdd: (product: Product) => void;
   onView: (product: Product) => void;
 }
 
-export function ProductCard({ product, eagerImage = false, onAdd, onView }: ProductCardProps) {
+export function ProductCard({ quantity = 0, product, eagerImage = false, onAdd, onView }: ProductCardProps) {
   const { model, t } = useContent();
   const name = dataStringAt(model, "products", product.slug, "name");
   const currency = dataString(model, "currency.code");
@@ -50,13 +51,19 @@ export function ProductCard({ product, eagerImage = false, onAdd, onView }: Prod
         </div>
         <div className="product-card-bottom">
           <span className={product.stockQuantity <= 5 ? "stock-note is-low" : "stock-note"}>
-            {product.stockQuantity <= 5 ? t("product.fewLeft") : t("product.inStock")}
+            {!product.stockQuantity
+              ? t("cart.unavailable")
+              : quantity >= cartLimit(product.stockQuantity)
+                ? t("cart.limit", { count: quantity })
+                : product.stockQuantity <= 5
+                  ? t("product.fewLeft")
+                  : t("product.inStock")}
           </span>
           <button
             type="button"
             className="add-button"
             onClick={() => onAdd(product)}
-            disabled={product.stockQuantity === 0}
+            disabled={quantity >= cartLimit(product.stockQuantity)}
             aria-label={t("product.addToBag", { name })}
             title={t("product.addTitle")}
           >

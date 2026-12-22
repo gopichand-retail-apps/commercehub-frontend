@@ -40,13 +40,25 @@ describe("storefront product and catalog components", () => {
     expect(onAdd).toHaveBeenCalledWith(product);
   });
 
-  test("marks low stock and prevents adding an unavailable item", () => {
+  test("marks low stock and stops additions at the available quantity", () => {
+    const product = { ...products[3], stockQuantity: 2 };
+    const props = { product, onAdd: jest.fn(), onView: jest.fn() };
+    const { rerender } = renderWithContent(<ProductCard {...props} quantity={1} />);
+    expect(screen.getByText(translate("product.fewLeft"))).toBeInTheDocument();
+    const add = screen.getByRole("button", { name: translate("product.addToBag", { name: product.name }) });
+    expect(add).toBeEnabled();
+    rerender(<ProductCard {...props} quantity={2} />);
+    expect(screen.getByText(translate("cart.limit", { count: 2 }))).toBeInTheDocument();
+    expect(add).toBeDisabled();
+  });
+
+  test("marks an unavailable item and prevents adding it", () => {
     const onAdd = jest.fn();
     const product = products[3];
 
     renderWithContent(<ProductCard product={product} onAdd={onAdd} onView={jest.fn()} />);
 
-    expect(screen.getByText(translate("product.fewLeft"))).toBeInTheDocument();
+    expect(screen.getByText(translate("cart.unavailable"))).toBeInTheDocument();
     expect(screen.getByRole("button", { name: translate("product.addToBag", { name: product.name }) })).toBeDisabled();
     expect(screen.queryByText(translate("product.storeFavorite"))).not.toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAttribute("alt", dataStringAt(model, "products", product.slug, "imageAlt"));

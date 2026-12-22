@@ -32,7 +32,8 @@ import {
 import {
   getEmptyCartSnapshot,
   getSavedCartSnapshot,
-  parseSavedCart,
+  recoverCart,
+  cartLimit,
   subscribeToCart,
   writeSavedCart,
 } from "@/lib/commerce-utils";
@@ -89,7 +90,12 @@ export function CommerceStore() {
   const [quoteReview, setQuoteReview] = useState<QuoteReviewState | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const cartSnapshot = useSyncExternalStore(subscribeToCart, getSavedCartSnapshot, getEmptyCartSnapshot);
-  const cart = parseSavedCart(cartSnapshot);
+  const { cart, corrected } = recoverCart(cartSnapshot, products);
+  const reviewBag = catalogState === "ready" && corrected;
+  const [saveFailed, setSaveFailed] = useState(false);
+  function saveCart(next: Record<string, number>) {
+    if (getSavedCartSnapshot() === cartSnapshot) setSaveFailed(!writeSavedCart(next));
+  }
   const checkoutRoleCode = dataString(model, "identity.checkoutRoleCode");
   const canCheckout =
     identity.status === "ready" && identity.selectedRoleCode === checkoutRoleCode && Boolean(identity.session);
@@ -123,10 +129,14 @@ export function CommerceStore() {
   const itemCount = cartLines.reduce((total, line) => total + line.quantity, 0);
 
   function addToCart(product: Product) {
-    if (product.stockQuantity < 1) return;
-    writeSavedCart({
+    if (reviewBag) {
+      setMobileCartOpen(true);
+      return;
+    }
+    if ((cart[product.id] ?? 0) >= cartLimit(product.stockQuantity)) return;
+    saveCart({
       ...cart,
-      [product.id]: Math.min((cart[product.id] ?? 0) + 1, product.stockQuantity),
+      [product.id]: Math.min((cart[product.id] ?? 0) + 1, cartLimit(product.stockQuantity)),
     });
   }
 
@@ -139,12 +149,12 @@ export function CommerceStore() {
   function changeQuantity(productId: string, quantity: number) {
     const product = products.find((candidate) => candidate.id === productId);
     const nextCart = { ...cart };
-    if (!product || quantity <= 0) {
+    if (!product || !product.stockQuantity || quantity <= 0) {
       delete nextCart[productId];
     } else {
-      nextCart[productId] = Math.min(quantity, product.stockQuantity);
+      nextCart[productId] = Math.min(quantity, cartLimit(product.stockQuantity));
     }
-    writeSavedCart(nextCart);
+    saveCart(nextCart);
     clearCheckoutFeedback();
   }
 
@@ -195,7 +205,15 @@ export function CommerceStore() {
       setCheckoutError(t("errors.requestFailed"));
       return;
     }
-    if (!checkingOrder && (!quote || quoteState !== "ready" || !cartRequestItems.length)) return;
+    if (
+      !checkingOrder &&
+      (reviewBag ||
+        getSavedCartSnapshot() !== cartSnapshot ||
+        !quote ||
+        quoteState !== "ready" ||
+        !cartRequestItems.length)
+    )
+      return;
     const reusable = activeAttempt && (checkingOrder || activeAttempt.fingerprint === checkoutFingerprint);
     const attempt =
       (reusable && activeAttempt) ||
@@ -304,7 +322,9 @@ export function CommerceStore() {
       />
       <HeroBand />
       <ShippingRibbon />
+      {reviewBag && <p role="alert">{t("cart.corrected")}</p>}
       <CatalogSection
+        cart={cart}
         visibleProducts={visibleProducts}
         categories={categoryOptions}
         activeCategory={activeCategory}
@@ -330,6 +350,8 @@ export function CommerceStore() {
       <StoreFooter />
 
       <CartPanel
+        onConfirmChanges={reviewBag ? () => saveCart(cart) : undefined}
+        saveFailed={saveFailed}
         lines={cartLines}
         quote={quote}
         quoteState={quoteState}
@@ -355,6 +377,7 @@ export function CommerceStore() {
       />
 
       <ProductDialog
+        quantity={selectedProduct ? (cart[selectedProduct.id] ?? 0) : 0}
         product={selectedProduct}
         onClose={() => setSelectedProduct(null)}
         onAdd={(product) => {

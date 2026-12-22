@@ -1,3 +1,4 @@
+import { cartQuantitySchema } from "./commerce-utils";
 import { z } from "zod";
 import {
   businessListSchema,
@@ -139,7 +140,7 @@ export const quoteChangedDetailsSchema = z.object({
 
 export const cartItemRequestSchema = z.object({
   productId: z.string().uuid(),
-  quantity: z.number().int().min(1).max(20),
+  quantity: cartQuantitySchema,
 });
 
 export type Product = z.infer<typeof productSchema>;

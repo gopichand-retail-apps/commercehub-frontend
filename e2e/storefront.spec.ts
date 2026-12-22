@@ -184,3 +184,53 @@ test("expired checkout session clears credentials, preserves the cart, and waits
   await expect(page.locator("dialog.checkout-dialog")).toBeVisible();
   await expect(page.locator(".place-order-button")).toBeEnabled();
 });
+
+test("caps the bag across entry points and recovers valid saved lines", async ({ page }) => {
+  const coffee = "2f611742-c6b9-3aba-856f-c32761861692";
+  const mug = "b8d2af9c-bbeb-3050-ba9a-50db3a97216f";
+  const key = "commercehub.cart.v1";
+  const quantities: number[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.postData()?.includes('"items"')) {
+      const body = request.postDataJSON() as { items: { quantity: number }[] };
+      quantities.push(...body.items.map((item) => item.quantity));
+    }
+  });
+  await page.goto("/");
+  await expect(page.locator(".product-card")).toHaveCount(8);
+  const seed = async (q: number) => {
+    await page.evaluate(
+      ({ key, coffee, mug, q }) => localStorage.setItem(key, JSON.stringify({ [coffee]: q, [mug]: 1 })),
+      { key, coffee, mug, q },
+    );
+    await page.reload();
+  };
+  await seed(19);
+  await page.getByRole("button", { name: /Bag 20/ }).press("Enter");
+  const plus = page.getByRole("button", { name: "Add one Daybreak Coffee" });
+  await plus.dblclick();
+  await expect(plus).toBeDisabled();
+  await expect(page.locator(".cart-panel").getByText("Bag limit reached (20)")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Add Daybreak Coffee to bag" })).toBeDisabled();
+  await page.getByRole("button", { name: "View Daybreak Coffee details" }).click();
+  await expect(
+    page.locator(".quick-view-dialog .add-button, .quick-view-dialog button").filter({ hasText: "Add to bag" }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await seed(21);
+  await page.getByRole("button", { name: /Bag 1/ }).press("Enter");
+  const bag = page.locator(".cart-panel");
+  await expect(bag.getByRole("alert")).toContainText("Review your updated bag");
+  await expect(bag.locator(".checkout-button")).toBeDisabled();
+  for (const width of [1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await bag.getByRole("button", { name: "Keep updated bag" }).press("Enter");
+  await expect(bag.getByText(/Stoneware Mug/).first()).toBeVisible();
+  expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(JSON.stringify({ [mug]: 1 }));
+  expect(quantities.length).toBeGreaterThan(0);
+  expect(quantities.every((q) => q >= 1 && q <= 20)).toBe(true);
+});
