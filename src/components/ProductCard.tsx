@@ -19,28 +19,30 @@ export function ProductCard({ quantity = 0, product, eagerImage = false, onAdd, 
   const currency = dataString(model, "currency.code");
   return (
     <article className="product-card">
-      <button
-        type="button"
-        className="product-image-button"
-        onClick={() => onView(product)}
-        aria-label={t("product.viewDetails", { name })}
-      >
-        <span className="product-image-wrap">
-          <Image
-            src={product.imageUrl}
-            alt={dataStringAt(model, "products", product.slug, "imageAlt")}
-            fill
-            loading={eagerImage ? "eager" : "lazy"}
-            sizes="(max-width: 720px) 48vw, (max-width: 1100px) 31vw, 23vw"
-            className="product-image"
-          />
-        </span>
+      <div className="product-media">
+        <button
+          type="button"
+          className="product-image-button"
+          onClick={() => onView(product)}
+          aria-label={t("product.viewDetails", { name })}
+        >
+          <span className="product-image-wrap">
+            <Image
+              src={product.imageUrl}
+              alt={dataStringAt(model, "products", product.slug, "imageAlt")}
+              fill
+              loading={eagerImage ? "eager" : "lazy"}
+              sizes="(max-width: 720px) 48vw, (max-width: 1100px) 31vw, 23vw"
+              className="product-image"
+            />
+          </span>
+          <span className="product-view">
+            <ArrowUpRight size={17} aria-hidden="true" />
+          </span>
+        </button>
         <span className="product-category">{dataStringFrom(model, "categoryNames", product.category)}</span>
         {product.featured && <span className="product-featured">{t("product.storeFavorite")}</span>}
-        <span className="product-view">
-          <ArrowUpRight size={17} aria-hidden="true" />
-        </span>
-      </button>
+      </div>
       <div className="product-card-copy">
         <div className="product-card-heading">
           <div>
