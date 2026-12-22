@@ -37,6 +37,9 @@ export default defineConfig({
         SERVER_ADDRESS: "127.0.0.1",
         SERVER_PORT: String(apiPort),
         DB_URL: "jdbc:h2:mem:commercehub_e2e;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        // All synthetic browsers share one loopback address and a single rate-limit bucket.
+        // Limit this override to the Playwright H2 server. API tests cover the normal limit.
+        GUEST_RATE_LIMIT_MAX_REQUESTS: "100",
         DB_USER: "sa",
         DB_PASSWORD: "",
         DB_DRIVER: "org.h2.Driver",

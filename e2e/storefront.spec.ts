@@ -228,7 +228,10 @@ test("caps the bag across entry points and recovers valid saved lines", async ({
     await page.setViewportSize({ width, height: 850 });
     expect(await page.locator("html").evaluate((e) => e.scrollWidth)).toBeLessThanOrEqual(width);
   }
+  await expect(bag.locator(".quote-lines")).toHaveCount(0);
   await bag.getByRole("button", { name: "Keep updated bag" }).press("Enter");
+  await expect(bag.locator(".quote-lines")).toBeVisible();
+  await expect(bag.locator(".quote-error")).toHaveCount(0);
   await expect(bag.getByText(/Stoneware Mug/).first()).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(JSON.stringify({ [mug]: 1 }));
   expect(quantities.length).toBeGreaterThan(0);

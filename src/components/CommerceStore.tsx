@@ -119,7 +119,7 @@ export function CommerceStore() {
     setCheckoutErrorCode("");
   }, []);
   const { quote, quoteState, quoteError, quoteFetchKey, replaceQuote, refetchQuote } = useOrderQuote({
-    cartRequestItems,
+    cartRequestItems: reviewBag ? [] : cartRequestItems,
     promoCode,
     sessionToken,
     clearQuoteErrors,
